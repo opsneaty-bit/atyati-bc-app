@@ -1,3 +1,4 @@
+```
 name: Build Staff Android APK
 
 on:
@@ -30,8 +31,15 @@ jobs:
           flutter create atyati_staff_app --org=com.atyati.bcstaff
           cd atyati_staff_app
 
-          # 2. Add Android Internet Permission
-          sed -i '/\<manifest/a \    \<uses-permission android:name="android.permission.INTERNET"\/>' android/app/src/main/AndroidManifest.xml
+          # 2. Add Android Internet Permission safely using Python
+          python3 -c "
+          import re
+          p = 'android/app/src/main/AndroidManifest.xml'
+          content = open(p).read()
+          if 'android.permission.INTERNET' not in content:
+              content = re.sub(r'(<manifest[^>]*>)', r'\1\n    <uses-permission android:name=\"android.permission.INTERNET\"/>', content)
+              open(p, 'w').write(content)
+          "
 
           # 3. Add required packages
           flutter pub add http shared_preferences url_launcher
@@ -48,9 +56,26 @@ jobs:
           const String APP_VERSION = "1.0";
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
-          Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
-            final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
-            return await http.get(uri).timeout(const Duration(seconds: 25));
+          Future<http.Response> callAppsScriptApi(Map<String, String> params) async {
+            // Code.gs already supports JSON requests through doPost(e).
+            // Keep all existing action names and parameter names unchanged.
+            final uri = Uri.parse(GOOGLE_WEB_APP_URL);
+            final response = await http.post(
+              uri,
+              headers: const {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json; charset=UTF-8',
+              },
+              body: jsonEncode(params),
+            ).timeout(const Duration(seconds: 30));
+
+            if (response.statusCode != 200) {
+              throw Exception('Server returned HTTP ${response.statusCode}.');
+            }
+            if (response.body.trim().isEmpty) {
+              throw Exception('Server returned an empty response.');
+            }
+            return response;
           }
 
           void main() async {
@@ -114,13 +139,9 @@ jobs:
                   "password": pass,
                 });
 
-                if (response.body.isEmpty) {
-                  setState(() => errorMsg = "Server returned empty response.");
-                  return;
-                }
-
+                if (!mounted) return;
                 final res = jsonDecode(response.body);
-                if (res is Map<String, dynamic> && res['success'] == true) {
+                if (res is Map && res['success'] == true) {
                   final String sId = res['staffId']?.toString() ?? id;
                   final String sName = res['staffName']?.toString() ?? 'Staff';
                   final String role = res['roleLevel']?.toString() ?? 'L1';
@@ -137,7 +158,9 @@ jobs:
                   setState(() => errorMsg = (res is Map ? res['message']?.toString() : null) ?? 'Invalid Staff Credentials.');
                 }
               } catch (e) {
-                setState(() => errorMsg = "Connection Error: ${e.toString()}");
+                if (mounted) {
+                  setState(() => errorMsg = "Connection Error: ${e.toString()}");
+                }
               } finally {
                 if (mounted) setState(() => isLoading = false);
               }
@@ -177,8 +200,8 @@ jobs:
                       canPop: false,
                       child: AlertDialog(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        title: const Row(
-                          children: [
+                        title: Row(
+                          children: const [
                             Icon(Icons.lock_reset, color: Color(0xFFDC2626), size: 28),
                             SizedBox(width: 8),
                             Expanded(child: Text("First-Time Password Reset", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
@@ -246,13 +269,19 @@ jobs:
                                     if (!mounted) return;
                                     Navigator.of(ctx).pop();
                                     await _proceedToDashboard(sId, sName, role, territory);
-                                  } else {
-                                    setDialogState(() => dialogError = res['message']?.toString() ?? "Failed to update password.");
+                                  } else if (ctx.mounted) {
+                                    setDialogState(() => dialogError = res is Map
+                                        ? (res['message']?.toString() ?? "Failed to update password.")
+                                        : "Unexpected server response.");
                                   }
                                 } catch (e) {
-                                  setDialogState(() => dialogError = "Connection Error: ${e.toString()}");
+                                  if (ctx.mounted) {
+                                    setDialogState(() => dialogError = "Connection Error: ${e.toString()}");
+                                  }
                                 } finally {
-                                  setDialogState(() => isResetting = false);
+                                  if (ctx.mounted) {
+                                    setDialogState(() => isResetting = false);
+                                  }
                                 }
                               },
                               child: isResetting
@@ -265,7 +294,17 @@ jobs:
                     );
                   },
                 ),
-              );
+              ).whenComplete(() {
+                newPassController.dispose();
+                confirmPassController.dispose();
+              });
+            }
+
+            @override
+            void dispose() {
+              staffIdController.dispose();
+              passwordController.dispose();
+              super.dispose();
             }
 
             @override
@@ -440,9 +479,10 @@ jobs:
                   "staffId": widget.staffId,
                   "roleLevel": widget.roleLevel,
                 });
+                if (!mounted) return;
                 final parsed = jsonDecode(res.body);
-                if (parsed is Map<String, dynamic> && parsed['success'] == true) {
-                  setState(() => data = parsed);
+                if (parsed is Map && parsed['success'] == true) {
+                  setState(() => data = Map<String, dynamic>.from(parsed));
                 }
               } catch (_) {}
               finally {
@@ -593,6 +633,7 @@ jobs:
                   "staffId": widget.staffId,
                   "roleLevel": widget.roleLevel,
                 });
+                if (!mounted) return;
                 final parsed = jsonDecode(res.body);
                 if (parsed is List) setState(() => agents = parsed);
               } catch (_) {}
@@ -601,8 +642,8 @@ jobs:
               }
             }
 
-            void _showAgentFormModal([Map<String, dynamic>? existing]) {
-              final Map<String, dynamic> data = existing ?? {};
+            void _showAgentFormModal([Map? existing]) {
+              final Map<String, dynamic> data = existing != null ? Map<String, dynamic>.from(existing) : {};
               final bankController = TextEditingController(text: (data['bank'] ?? 'PNB').toString());
               final userIdController = TextEditingController(text: (data['userId'] ?? '').toString());
               final nameController = TextEditingController(text: (data['name'] ?? '').toString());
@@ -613,6 +654,7 @@ jobs:
               String status = (data['status'] ?? 'Active').toString();
               if (status != 'Active' && status != 'Inactive') status = 'Active';
               bool isSubmitting = false;
+              String formError = '';
 
               showDialog(
                 context: context,
@@ -632,6 +674,10 @@ jobs:
                             TextField(controller: phoneController, decoration: const InputDecoration(labelText: "Phone")),
                             TextField(controller: branchController, decoration: const InputDecoration(labelText: "Branch")),
                             TextField(controller: distController, decoration: const InputDecoration(labelText: "District")),
+                            if (formError.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(formError, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            ],
                             const SizedBox(height: 10),
                             DropdownButtonFormField<String>(
                               value: status,
@@ -649,8 +695,11 @@ jobs:
                         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
                         ElevatedButton(
                           onPressed: isSubmitting ? null : () async {
-                            if (userIdController.text.isEmpty || nameController.text.isEmpty) return;
-                            setModalState(() => isSubmitting = true);
+                            if (userIdController.text.trim().isEmpty || nameController.text.trim().isEmpty) {
+                              setModalState(() => formError = 'Please enter both User ID and Agent Name.');
+                              return;
+                            }
+                            setModalState(() { isSubmitting = true; formError = ''; });
 
                             final agentData = {
                               "bank": bankController.text.trim(),
@@ -673,11 +722,20 @@ jobs:
                               final res = jsonDecode(response.body);
                               if (res is Map && res['success'] == true) {
                                 if (ctx.mounted) Navigator.pop(ctx);
-                                fetchAgents();
+                                if (mounted) await fetchAgents();
+                              } else if (ctx.mounted) {
+                                setModalState(() => formError = res is Map
+                                    ? (res['message']?.toString() ?? 'Unable to save agent record.')
+                                    : 'Unexpected server response.');
                               }
-                            } catch (_) {}
-                            finally {
-                              setModalState(() => isSubmitting = false);
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setModalState(() => formError = 'Save failed: ${e.toString()}');
+                              }
+                            } finally {
+                              if (ctx.mounted) {
+                                setModalState(() => isSubmitting = false);
+                              }
                             }
                           },
                           child: const Text("Save Record"),
@@ -686,7 +744,15 @@ jobs:
                     );
                   },
                 ),
-              );
+              ).whenComplete(() {
+                bankController.dispose();
+                userIdController.dispose();
+                nameController.dispose();
+                passController.dispose();
+                phoneController.dispose();
+                branchController.dispose();
+                distController.dispose();
+              });
             }
 
             Future<void> _resetAgentPassword(String agentUserId) async {
@@ -700,7 +766,13 @@ jobs:
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message']?.toString() ?? "Password reset completed.")));
                 }
-              } catch (_) {}
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Password reset failed: ${e.toString()}')),
+                  );
+                }
+              }
             }
 
             @override
@@ -813,9 +885,10 @@ jobs:
                   "month": selectedMonth.toString(),
                   "year": selectedYear.toString(),
                 });
+                if (!mounted) return;
                 final parsed = jsonDecode(res.body);
-                if (parsed is Map<String, dynamic> && parsed['success'] == true) {
-                  setState(() => perfData = parsed);
+                if (parsed is Map && parsed['success'] == true) {
+                  setState(() => perfData = Map<String, dynamic>.from(parsed));
                 }
               } catch (_) {}
               finally {
@@ -949,9 +1022,10 @@ jobs:
                   "month": DateTime.now().month.toString(),
                   "year": DateTime.now().year.toString(),
                 });
+                if (!mounted) return;
                 final parsed = jsonDecode(res.body);
                 if (parsed is Map && parsed['success'] == true && parsed['branchList'] is List) {
-                  setState(() => branchList = parsed['branchList']);
+                  setState(() => branchList = List<dynamic>.from(parsed['branchList']));
                 }
               } catch (_) {}
               finally {
@@ -1026,11 +1100,20 @@ jobs:
                   "targetStaffId": target,
                   "supervisorStaffId": widget.staffId,
                 });
+                if (!mounted) return;
                 final res = jsonDecode(response.body);
-                setState(() => statusMsg = res['message']?.toString() ?? 'Action finished.');
+                setState(() => statusMsg = res is Map
+                    ? (res['message']?.toString() ?? 'Action finished.')
+                    : 'Unexpected server response.');
               } catch (e) {
-                setState(() => statusMsg = "Error: ${e.toString()}");
+                if (mounted) setState(() => statusMsg = "Error: ${e.toString()}");
               }
+            }
+
+            @override
+            void dispose() {
+              targetStaffController.dispose();
+              super.dispose();
             }
 
             @override
@@ -1079,8 +1162,8 @@ jobs:
             }
           }
 
-          void _openAgentProfileModal(BuildContext context, String userId) {
-            showDialog(
+          Future<void> _openAgentProfileModal(BuildContext context, String userId) async {
+            showDialog<void>(
               context: context,
               barrierDismissible: false,
               builder: (ctx) => const Dialog(
@@ -1098,27 +1181,33 @@ jobs:
               ),
             );
 
-            callAppsScriptApi({
-              "action": "getAgentFullProfileReport",
-              "userId": userId,
-            }).then((response) {
+            try {
+              final response = await callAppsScriptApi({
+                "action": "getAgentFullProfileReport",
+                "userId": userId,
+              });
+              if (!context.mounted) return;
+              Navigator.of(context, rootNavigator: true).pop();
+              final parsed = jsonDecode(response.body);
+              if (parsed is Map && parsed['success'] == true) {
+                _showProfileDialog(context, Map<String, dynamic>.from(parsed));
+              } else {
+                final message = parsed is Map
+                    ? (parsed['message']?.toString() ?? 'Unable to load agent profile.')
+                    : 'Unexpected server response.';
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              }
+            } catch (e) {
               if (context.mounted) {
                 Navigator.of(context, rootNavigator: true).pop();
-                try {
-                  final parsed = jsonDecode(response.body);
-                  if (parsed is Map && parsed['success'] == true) {
-                    _showProfileDialog(context, Map<String, dynamic>.from(parsed));
-                  }
-                } catch (_) {}
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Profile could not be loaded: ${e.toString()}')),
+                );
               }
-            }).catchError((_) {
-              if (context.mounted) {
-                Navigator.of(context, rootNavigator: true).pop();
-              }
-            });
+            }
           }
 
-          void _showProfileDialog(BuildContext context, Map<String, dynamic> data) {
+          void _showProfileDialog(BuildContext context, Map data) {
             final p = data['profile'] is Map ? Map<String, dynamic>.from(data['profile']) : {};
             final m = data['mis'] is Map ? Map<String, dynamic>.from(data['mis']) : {};
             final ag = data['agentSummary'] is Map ? Map<String, dynamic>.from(data['agentSummary']) : {};
@@ -1157,8 +1246,20 @@ jobs:
                     style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white),
                     onPressed: () async {
                       final uri = Uri.parse("whatsapp://send?text=${Uri.encodeComponent(shareMsg)}");
-                      if (await canLaunchUrl(uri)) {
-                        await launchUrl(uri);
+                      try {
+                        if (await canLaunchUrl(uri)) {
+                          await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        } else if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('WhatsApp is not available on this device.')),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(content: Text('Unable to open WhatsApp: ${e.toString()}')),
+                          );
+                        }
                       }
                     },
                   ),
@@ -1177,3 +1278,4 @@ jobs:
         with:
           name: ATYATI_NE_BC_STAFF_v1.0
           path: atyati_staff_app/build/app/outputs/flutter-apk/app-release.apk
+```
