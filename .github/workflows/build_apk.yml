@@ -30,20 +30,50 @@ jobs:
           flutter create atyati_app --org=com.atyati.bcportal
           cd atyati_app
 
-          # 2. Add Android Internet Permission to Manifest
+          # 2. Inject Android Internet Permission into Manifest
           sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
 
           # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 4. Write App Code directly into main.dart
+          # 4. Write App Code with Google Apps Script 302 Redirect Handler directly into main.dart
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
+          // Your Live Google Apps Script Web App URL
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+
+          // Custom Helper to Preserve POST Payload across Google Apps Script 302 Redirects
+          Future<http.Response> postToAppsScript(String url, Map<String, dynamic> bodyData) async {
+            final client = http.Client();
+            try {
+              final bodyJson = jsonEncode(bodyData);
+              final request = http.Request('POST', Uri.parse(url))
+                ..headers['Content-Type'] = 'text/plain;charset=utf-8'
+                ..body = bodyJson
+                ..followRedirects = false;
+
+              final response = await client.send(request);
+
+              // Handle Google Apps Script 302 / 307 Redirects without dropping POST data
+              if (response.statusCode >= 300 && response.statusCode < 400) {
+                final redirectUrl = response.headers['location'];
+                if (redirectUrl != null) {
+                  final redirectRequest = http.Request('POST', Uri.parse(redirectUrl))
+                    ..headers['Content-Type'] = 'text/plain;charset=utf-8'
+                    ..body = bodyJson;
+                  final finalResponse = await client.send(redirectRequest);
+                  return await http.Response.fromStream(finalResponse);
+                }
+              }
+              return await http.Response.fromStream(response);
+            } finally {
+              client.close();
+            }
+          }
 
           void main() async {
             WidgetsFlutterBinding.ensureInitialized();
@@ -89,16 +119,20 @@ jobs:
               setState(() { isLoading = true; errorMsg = ''; });
 
               try {
-                final response = await http.post(
-                  Uri.parse(GOOGLE_WEB_APP_URL),
-                  headers: {"Content-Type": "application/json"},
-                  body: jsonEncode({
+                final response = await postToAppsScript(
+                  GOOGLE_WEB_APP_URL,
+                  {
                     "action": "authenticate",
                     "bank": selectedBank,
                     "userId": userIdController.text.trim(),
                     "password": passwordController.text.trim(),
-                  }),
+                  },
                 ).timeout(const Duration(seconds: 15));
+
+                if (response.body.isEmpty) {
+                  setState(() => errorMsg = "Server returned empty response. Please verify deployment access.");
+                  return;
+                }
 
                 final res = jsonDecode(response.body);
                 if (res['success'] == true) {
@@ -215,10 +249,9 @@ jobs:
             Future<void> submitReport(String action) async {
               setState(() => isSubmitting = true);
               try {
-                final response = await http.post(
-                  Uri.parse(GOOGLE_WEB_APP_URL),
-                  headers: {"Content-Type": "application/json"},
-                  body: jsonEncode({
+                final response = await postToAppsScript(
+                  GOOGLE_WEB_APP_URL,
+                  {
                     "action": action,
                     "agentInfo": {"userId": widget.userId, "bank": widget.bank, "name": widget.agentName, "supervisor": "N/A"},
                     "formData": {
@@ -227,8 +260,16 @@ jobs:
                       "pmjjby": pmjjbyController.text.isEmpty ? "0" : pmjjbyController.text,
                       "pmsby": pmsbyController.text.isEmpty ? "0" : pmsbyController.text,
                     },
-                  }),
+                  },
                 ).timeout(const Duration(seconds: 15));
+
+                if (response.body.isEmpty) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Error: Server returned empty response."), backgroundColor: Colors.red),
+                  );
+                  return;
+                }
 
                 final res = jsonDecode(response.body);
                 if (res['success'] == true) {
