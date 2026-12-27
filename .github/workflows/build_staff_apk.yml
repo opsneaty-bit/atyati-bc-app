@@ -861,7 +861,7 @@ jobs:
                             child: DropdownButtonFormField<int>(
                               value: selectedYear,
                               decoration: const InputDecoration(labelText: "Year", border: OutlineInputBorder()),
-                              items: [2024, 2025, 2026, 2027].map((y) => DropdownMenuItem(value: y, child: Text("$y"))).toList(),
+                              items: <int>[2024, 2025, 2026, 2027, 2028].map((y) => DropdownMenuItem<int>(value: y, child: Text("$y"))).toList(),
                               onChanged: (v) {
                                 setState(() => selectedYear = v!);
                                 fetchPerformance();
