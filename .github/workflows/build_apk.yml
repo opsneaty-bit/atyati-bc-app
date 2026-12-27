@@ -36,16 +36,15 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 4. Write App Code directly into main.dart
+          # 4. Write App Code with Notice Banners, Target Progress & Dynamic EOD Form
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
-          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
 
-          // Universal API call helper (passes parameters via URL query parameters)
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
             return await http.get(uri).timeout(const Duration(seconds: 15));
@@ -57,6 +56,12 @@ jobs:
             final String? savedUserId = prefs.getString('userId');
             final String? savedBank = prefs.getString('bank');
             final String? savedName = prefs.getString('agentName');
+            final String? savedDataJson = prefs.getString('loginResponse');
+
+            Map<String, dynamic>? initialData;
+            if (savedDataJson != null) {
+              try { initialData = jsonDecode(savedDataJson); } catch (_) {}
+            }
 
             runApp(MaterialApp(
               debugShowCheckedModeBanner: false,
@@ -66,7 +71,12 @@ jobs:
                 colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A8A)),
               ),
               home: (savedUserId != null && savedBank != null)
-                  ? DashboardScreen(userId: savedUserId, bank: savedBank, agentName: savedName ?? 'Agent')
+                  ? DashboardScreen(
+                      userId: savedUserId,
+                      bank: savedBank,
+                      agentName: savedName ?? 'Agent',
+                      authData: initialData ?? {},
+                    )
                   : const LoginScreen(),
             ));
           }
@@ -113,6 +123,7 @@ jobs:
                   await prefs.setString('bank', res['bank'] ?? selectedBank);
                   await prefs.setString('userId', res['userId']);
                   await prefs.setString('agentName', res['name'] ?? 'Agent');
+                  await prefs.setString('loginResponse', jsonEncode(res));
 
                   if (!mounted) return;
                   Navigator.pushReplacement(
@@ -121,6 +132,7 @@ jobs:
                       userId: res['userId'],
                       bank: res['bank'] ?? selectedBank,
                       agentName: res['name'] ?? 'Agent',
+                      authData: res,
                     )),
                   );
                 } else {
@@ -205,41 +217,55 @@ jobs:
             final String userId;
             final String bank;
             final String agentName;
+            final Map<String, dynamic> authData;
 
-            const DashboardScreen({super.key, required this.userId, required this.bank, required this.agentName});
+            const DashboardScreen({
+              super.key,
+              required this.userId,
+              required this.bank,
+              required this.agentName,
+              required this.authData,
+            });
 
             @override
             State<DashboardScreen> createState() => _DashboardScreenState();
           }
 
           class _DashboardScreenState extends State<DashboardScreen> {
-            final txnController = TextEditingController();
-            final apyController = TextEditingController();
-            final pmjjbyController = TextEditingController();
-            final pmsbyController = TextEditingController();
+            final Map<String, TextEditingController> dynamicControllers = {};
             bool isSubmitting = false;
+
+            @override
+            void initState() {
+              super.initState();
+              final fields = widget.authData['fields'] as List<dynamic>? ?? [];
+              for (var f in fields) {
+                final String rateStr = (f['rate'] ?? '').toString().toUpperCase().trim();
+                if (rateStr == 'N/A' || rateStr == 'NA' || rateStr == 'NIL' || rateStr == '-') continue;
+                final key = f['key'] as String;
+                dynamicControllers[key] = TextEditingController(text: '0');
+              }
+            }
+
+            @override
+            void dispose() {
+              dynamicControllers.forEach((_, controller) => controller.dispose());
+              super.dispose();
+            }
 
             Future<void> submitReport(String action) async {
               setState(() => isSubmitting = true);
               try {
-                final response = await callAppsScriptApi({
-                  "action": action,
-                  "agentInfo": jsonEncode({"userId": widget.userId, "bank": widget.bank, "name": widget.agentName, "supervisor": "N/A"}),
-                  "formData": jsonEncode({
-                    "txnDone": txnController.text.isEmpty ? "0" : txnController.text,
-                    "apy": apyController.text.isEmpty ? "0" : apyController.text,
-                    "pmjjby": pmjjbyController.text.isEmpty ? "0" : pmjjbyController.text,
-                    "pmsby": pmsbyController.text.isEmpty ? "0" : pmsbyController.text,
-                  }),
+                final Map<String, String> formData = {};
+                dynamicControllers.forEach((key, controller) {
+                  formData[key] = controller.text.isEmpty ? '0' : controller.text;
                 });
 
-                if (response.body.isEmpty) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Error: Server returned empty response."), backgroundColor: Colors.red),
-                  );
-                  return;
-                }
+                final response = await callAppsScriptApi({
+                  "action": action,
+                  "agentInfo": jsonEncode({"userId": widget.userId, "bank": widget.bank, "name": widget.agentName}),
+                  "formData": jsonEncode(formData),
+                });
 
                 final res = jsonDecode(response.body);
                 if (res['success'] == true) {
@@ -247,10 +273,7 @@ jobs:
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text("✅ Submission Successful!"), backgroundColor: Colors.green),
                   );
-                  txnController.clear();
-                  apyController.clear();
-                  pmjjbyController.clear();
-                  pmsbyController.clear();
+                  dynamicControllers.forEach((_, controller) => controller.text = '0');
                 } else {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -276,6 +299,10 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
+              final promo = widget.authData['promotions'] as Map<String, dynamic>?;
+              final targetReport = widget.authData['targetReport'] as Map<String, dynamic>?;
+              final fields = widget.authData['fields'] as List<dynamic>? ?? [];
+
               return Scaffold(
                 backgroundColor: const Color(0xFFF8FAFC),
                 appBar: AppBar(
@@ -291,6 +318,7 @@ jobs:
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Agent Header Card
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -314,12 +342,65 @@ jobs:
                           ],
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+
+                      // 1. Notice Board Banner Card
+                      if (promo != null) ...[
+                        Card(
+                          color: const Color(0xFFEBF8FF),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3182CE))),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.campaign, color: Color(0xFF2B6CB0)),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        promo['title'] ?? 'Notice Board & Campaign Updates',
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2C5282)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                if ((promo['imageUrl'] ?? '').toString().isNotEmpty)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Image.network(
+                                      promo['imageUrl'],
+                                      maxHeight: 180,
+                                      width: double.infinity,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                    ),
+                                  ),
+                                const SizedBox(height: 8),
+                                Text(promo['message'] ?? '', style: const TextStyle(fontSize: 13, color: Color(0xFF2D3748))),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // 2. Monthly Target Progress Cards
+                      if (targetReport != null && targetReport['targets'] != null) ...[
+                        const Text("Monthly Target Progress", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                        const SizedBox(height: 8),
+                        _buildTargetCards(targetReport),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // 1st Login Attendance Button
                       const Text("Morning 1st Login", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
-                        height: 52,
+                        height: 50,
                         child: ElevatedButton.icon(
                           icon: const Icon(Icons.wb_sunny, color: Colors.amber),
                           label: const Text("Submit Morning Attendance (1-Tap)", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
@@ -327,46 +408,18 @@ jobs:
                           onPressed: isSubmitting ? null : () => submitReport("submitFirstLogin"),
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
                       const Divider(),
                       const SizedBox(height: 16),
-                      const Text("Evening EOD Business Report", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+
+                      // 3. Bank-Specific Dynamic EOD Business Report Form
+                      Text("${widget.bank} Evening EOD Business Report", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: txnController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: "Total Transactions (Txn Count)", border: OutlineInputBorder()),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: apyController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: "APY Enrolled", border: OutlineInputBorder()),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: pmjjbyController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: "PMJJBY Count", border: OutlineInputBorder()),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: pmsbyController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: "PMSBY Count", border: OutlineInputBorder()),
-                      ),
-                      const SizedBox(height: 20),
+                      ..._buildDynamicFormFields(fields),
+                      const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
-                        height: 52,
+                        height: 50,
                         child: ElevatedButton.icon(
                           icon: const Icon(Icons.send),
                           label: const Text("Submit EOD Business Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
@@ -374,10 +427,128 @@ jobs:
                           onPressed: isSubmitting ? null : () => submitReport("submitLastLogin"),
                         ),
                       ),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
               );
+            }
+
+            Widget _buildTargetCards(Map<String, dynamic> targetReport) {
+              final targets = targetReport['targets'] as Map<String, dynamic>? ?? {};
+              final mis = targetReport['mis'] as Map<String, dynamic>? ?? {};
+              final totals = targetReport['totals'] as Map<String, dynamic>? ?? {};
+
+              final products = [
+                {'key': 'apy', 'label': 'APY'},
+                {'key': 'pmjjby', 'label': 'PMJJBY'},
+                {'key': 'pmsby', 'label': 'PMSBY'},
+                {'key': 'creditCard', 'label': 'Credit Card'},
+                {'key': 'hospicash', 'label': 'Hospicash'},
+                {'key': 'aiSkill', 'label': 'AI Skill'},
+              ];
+
+              List<Widget> cards = [];
+              int seq = 1;
+
+              for (var item in products) {
+                final key = item['key']!;
+                final targetVal = num.tryParse(targets[key]?.toString() ?? '0') ?? 0;
+                if (targetVal <= 0) continue;
+
+                final agentVal = num.tryParse(totals[key]?.toString() ?? '0') ?? 0;
+                final misVal = num.tryParse(mis[key]?.toString() ?? '0') ?? 0;
+
+                final double agentPct = (agentVal / targetVal).clamp(0.0, 1.0);
+                final double misPct = (misVal / targetVal).clamp(0.0, 1.0);
+
+                cards.add(
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("$seq. ${item['label']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              Text("Target: $targetVal", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.grey)),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Agent Report: $agentVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
+                              Text("${(agentPct * 100).round()}% ${agentVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(value: agentPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF3182CE), minHeight: 8),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Official MIS: $misVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF276749), fontWeight: FontWeight.bold)),
+                              Text("${(misPct * 100).round()}% ${misVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(value: misPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF38A169), minHeight: 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+                seq++;
+              }
+
+              return Column(children: cards);
+            }
+
+            List<Widget> _buildDynamicFormFields(List<dynamic> fields) {
+              List<Widget> widgets = [];
+              for (var f in fields) {
+                final String rateStr = (f['rate'] ?? '').toString().trim();
+                final String rateUpper = rateStr.toUpperCase();
+                if (rateUpper == 'N/A' || rateUpper == 'NA' || rateUpper == 'NIL' || rateUpper == '-') continue;
+
+                final key = f['key'] as String;
+                final label = f['label'] as String? ?? key;
+                final controller = dynamicControllers[key];
+
+                widgets.add(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            if (rateStr.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(color: const Color(0xFFEBF8FF), borderRadius: BorderRadius.circular(4)),
+                                child: Text("Comm: $rateStr", style: const TextStyle(fontSize: 10, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: controller,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return widgets;
             }
           }
           EOF
