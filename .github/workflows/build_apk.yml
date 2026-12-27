@@ -22,20 +22,24 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.19.x'
           channel: 'stable'
 
-      - name: Create Android Project Shell
-        run: flutter create . --platforms=android --org=com.atyati.bcportal
-
-      - name: Install Dependencies
-        run: flutter pub get
-
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Create Clean Flutter Android Project & Inject App
+        run: |
+          # Save your custom main.dart code
+          cp lib/main.dart /tmp/user_main.dart
+          # Generate complete Flutter Android environment
+          flutter create app_build --org=com.atyati.bcportal
+          cd app_build
+          # Automatically add matching network & storage packages
+          flutter pub add http shared_preferences
+          # Inject your custom main.dart app code
+          cp /tmp/user_main.dart lib/main.dart
+          # Build Release APK
+          flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Atyati_BC_Portal_v1.0
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: app_build/build/app/outputs/flutter-apk/app-release.apk
