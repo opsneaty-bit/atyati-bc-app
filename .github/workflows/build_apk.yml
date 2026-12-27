@@ -43,7 +43,7 @@ jobs:
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
-          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
+          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
