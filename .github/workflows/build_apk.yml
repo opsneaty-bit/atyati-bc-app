@@ -25,6 +25,9 @@ jobs:
           flutter-version: '3.19.x'
           channel: 'stable'
 
+      - name: Generate Android Project Files
+        run: flutter create . --platforms=android --org=com.atyati.bcportal
+
       - name: Install Dependencies
         run: flutter pub get
 
