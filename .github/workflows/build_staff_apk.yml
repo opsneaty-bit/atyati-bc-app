@@ -30,13 +30,13 @@ jobs:
           flutter create atyati_staff_app --org=com.atyati.bcstaff
           cd atyati_staff_app
 
-          # 2. Add Android Internet Permission safely using Python
+          # 2. Add Android Internet Permission safely inside manifest root
           python3 -c "
           manifest_path = 'android/app/src/main/AndroidManifest.xml'
           with open(manifest_path, 'r') as f:
               content = f.read()
           if 'android.permission.INTERNET' not in content:
-              content = content.replace('<manifest ', '<manifest \\n    <uses-permission android:name=\"android.permission.INTERNET\"/>\\n')
+              content = content.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application')
               with open(manifest_path, 'w') as f:
                   f.write(content)
           "
