@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
           java-version: '17'
@@ -30,13 +30,13 @@ jobs:
           flutter create atyati_app --org=com.atyati.bcportal
           cd atyati_app
 
-          # 2. Inject Android Internet Permission into Manifest
+          # 2. Add Android Internet Permission
           sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
 
           # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 4. Write App Code with Redirect Handler directly into main.dart
+          # 4. Write App Code directly into main.dart
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -45,32 +45,10 @@ jobs:
 
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
-          // Custom Redirect Handler: Preserves POST payload across Google Apps Script 302 Redirects
-          Future<http.Response> postToAppsScript(String url, Map<String, dynamic> bodyData) async {
-            final client = http.Client();
-            try {
-              final bodyJson = jsonEncode(bodyData);
-              final request = http.Request('POST', Uri.parse(url))
-                ..headers['Content-Type'] = 'application/json'
-                ..body = bodyJson
-                ..followRedirects = false;
-
-              final response = await client.send(request);
-
-              if (response.statusCode >= 300 && response.statusCode < 400) {
-                final redirectUrl = response.headers['location'];
-                if (redirectUrl != null && redirectUrl.isNotEmpty) {
-                  final redirectRequest = http.Request('POST', Uri.parse(redirectUrl))
-                    ..headers['Content-Type'] = 'application/json'
-                    ..body = bodyJson;
-                  final finalResponse = await client.send(redirectRequest);
-                  return await http.Response.fromStream(finalResponse);
-                }
-              }
-              return await http.Response.fromStream(response);
-            } finally {
-              client.close();
-            }
+          // Universal API call helper (passes parameters via URL query parameters)
+          Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
+            final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
+            return await http.get(uri).timeout(const Duration(seconds: 15));
           }
 
           void main() async {
@@ -117,18 +95,15 @@ jobs:
               setState(() { isLoading = true; errorMsg = ''; });
 
               try {
-                final response = await postToAppsScript(
-                  GOOGLE_WEB_APP_URL,
-                  {
-                    "action": "authenticate",
-                    "bank": selectedBank,
-                    "userId": userIdController.text.trim(),
-                    "password": passwordController.text.trim(),
-                  },
-                ).timeout(const Duration(seconds: 15));
+                final response = await callAppsScriptApi({
+                  "action": "authenticate",
+                  "bank": selectedBank,
+                  "userId": userIdController.text.trim(),
+                  "password": passwordController.text.trim(),
+                });
 
                 if (response.body.isEmpty) {
-                  setState(() => errorMsg = "Server returned empty response. Check deployment permissions.");
+                  setState(() => errorMsg = "Server returned empty response.");
                   return;
                 }
 
@@ -247,19 +222,16 @@ jobs:
             Future<void> submitReport(String action) async {
               setState(() => isSubmitting = true);
               try {
-                final response = await postToAppsScript(
-                  GOOGLE_WEB_APP_URL,
-                  {
-                    "action": action,
-                    "agentInfo": {"userId": widget.userId, "bank": widget.bank, "name": widget.agentName, "supervisor": "N/A"},
-                    "formData": {
-                      "txnDone": txnController.text.isEmpty ? "0" : txnController.text,
-                      "apy": apyController.text.isEmpty ? "0" : apyController.text,
-                      "pmjjby": pmjjbyController.text.isEmpty ? "0" : pmjjbyController.text,
-                      "pmsby": pmsbyController.text.isEmpty ? "0" : pmsbyController.text,
-                    },
-                  },
-                ).timeout(const Duration(seconds: 15));
+                final response = await callAppsScriptApi({
+                  "action": action,
+                  "agentInfo": jsonEncode({"userId": widget.userId, "bank": widget.bank, "name": widget.agentName, "supervisor": "N/A"}),
+                  "formData": jsonEncode({
+                    "txnDone": txnController.text.isEmpty ? "0" : txnController.text,
+                    "apy": apyController.text.isEmpty ? "0" : apyController.text,
+                    "pmjjby": pmjjbyController.text.isEmpty ? "0" : pmjjbyController.text,
+                    "pmsby": pmsbyController.text.isEmpty ? "0" : pmsbyController.text,
+                  }),
+                });
 
                 if (response.body.isEmpty) {
                   if (!mounted) return;
