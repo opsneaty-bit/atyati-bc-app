@@ -2,10 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 
-// Paste your Google Apps Script Web App URL here:
-const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+// IMPORTANT: Replace this string with your Google Apps Script Web App URL
+const String GOOGLE_WEB_APP_URL = "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE";
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +17,6 @@ void main() async {
     debugShowCheckedModeBanner: false,
     title: 'Atyati BC Portal',
     theme: ThemeData(
-      primarySwatch: Colors.indigo,
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A8A)),
     ),
@@ -61,7 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
           "userId": userIdController.text.trim(),
           "password": passwordController.text.trim(),
         }),
-      );
+      ).timeout(const Duration(seconds: 15));
 
       final res = jsonDecode(response.body);
       if (res['success'] == true) {
@@ -83,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => errorMsg = res['message'] ?? 'Invalid Credentials.');
       }
     } catch (e) {
-      setState(() => errorMsg = "Connection Error: ${e.toString()}");
+      setState(() => errorMsg = "Network / Connection Error. Please try again.");
     } finally {
       setState(() => isLoading = false);
     }
@@ -176,14 +174,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool isSubmitting = false;
 
   Future<void> submitReport(String action) async {
-    var connectivity = await Connectivity().checkConnectivity();
-    if (connectivity == ConnectivityResult.none) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("📵 Saved offline! Will auto-upload when internet connects."), backgroundColor: Colors.orange),
-      );
-      return;
-    }
-
     setState(() => isSubmitting = true);
     try {
       final response = await http.post(
@@ -199,10 +189,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             "pmsby": pmsbyController.text.isEmpty ? "0" : pmsbyController.text,
           },
         }),
-      );
+      ).timeout(const Duration(seconds: 15));
 
       final res = jsonDecode(response.body);
       if (res['success'] == true) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("✅ Submission Successful!"), backgroundColor: Colors.green),
         );
@@ -211,13 +202,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         pmjjbyController.clear();
         pmsbyController.clear();
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Error: ${res['message']}"), backgroundColor: Colors.red),
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.red),
+        const SnackBar(content: Text("📵 Network error or timeout. Please check connection."), backgroundColor: Colors.orange),
       );
     } finally {
       setState(() => isSubmitting = false);
