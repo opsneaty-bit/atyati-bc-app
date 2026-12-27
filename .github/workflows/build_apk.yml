@@ -40,7 +40,7 @@ jobs:
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
-          // IMPORTANT: Replace this string with your Google Apps Script Web App URL
+          // Your Live Google Apps Script Web App URL
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
           void main() async {
@@ -118,7 +118,7 @@ jobs:
                   setState(() => errorMsg = res['message'] ?? 'Invalid Credentials.');
                 }
               } catch (e) {
-                setState(() => errorMsg = "Network / Connection Error. Please try again.");
+                setState(() => errorMsg = "Connection Error: ${e.toString()}");
               } finally {
                 if (mounted) setState(() => isLoading = false);
               }
@@ -247,7 +247,7 @@ jobs:
               } catch (e) {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("📵 Network error or timeout. Please check connection."), backgroundColor: Colors.orange),
+                  SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
                 );
               } finally {
                 if (mounted) setState(() => isSubmitting = false);
