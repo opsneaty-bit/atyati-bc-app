@@ -34,15 +34,18 @@ jobs:
           sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
 
           # 3. Add required libraries
-          flutter pub add http shared_preferences
+          flutter pub add http shared_preferences url_launcher
 
-          # 4. Write App Code with Swipe-to-Refresh & Auto-Update
+          # 4. Write App Code with App Renaming & In-App Update Engine
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:url_launcher/url_launcher.dart';
 
+          const String APP_TITLE = "ATYATI NE BC REPORTING";
+          const String APP_VERSION = "1.0";
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
@@ -69,7 +72,7 @@ jobs:
 
             runApp(MaterialApp(
               debugShowCheckedModeBanner: false,
-              title: 'Atyati BC Portal',
+              title: APP_TITLE,
               theme: ThemeData(
                 useMaterial3: true,
                 colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A8A)),
@@ -174,7 +177,7 @@ jobs:
                           children: [
                             const Icon(Icons.account_balance, size: 56, color: Color(0xFF1E3A8A)),
                             const SizedBox(height: 12),
-                            const Text("Atyati BC Portal", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                            const Text(APP_TITLE, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
                             const Text("One-Time Mobile Registration", style: TextStyle(fontSize: 12, color: Colors.grey)),
                             const SizedBox(height: 24),
                             DropdownButtonFormField<String>(
@@ -215,6 +218,8 @@ jobs:
                                     : const Text("Register & Save Device", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                               ),
                             ),
+                            const SizedBox(height: 16),
+                            const Text("Version $APP_VERSION", style: TextStyle(fontSize: 11, color: Colors.grey)),
                           ],
                         ),
                       ),
@@ -258,6 +263,9 @@ jobs:
               currentAuthData = Map<String, dynamic>.from(widget.authData);
               hasFirstLogin = currentAuthData['hasFirstLogin'] == true;
               _initControllers();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _checkVersionUpdate(currentAuthData);
+              });
             }
 
             void _initControllers() {
@@ -275,13 +283,67 @@ jobs:
               }
             }
 
-            @override
-            void dispose() {
-              dynamicControllers.forEach((_, controller) => controller.dispose());
-              super.dispose();
+            void _checkVersionUpdate(Map<String, dynamic> data) {
+              final versionInfo = data['appVersionInfo'];
+              if (versionInfo is Map) {
+                final String latest = (versionInfo['latestVersion'] ?? APP_VERSION).toString();
+                final bool force = versionInfo['forceUpdate'] == true;
+                final String url = (versionInfo['apkUrl'] ?? '').toString();
+                final String notes = (versionInfo['updateNotes'] ?? '').toString();
+
+                if (latest != APP_VERSION && force && url.isNotEmpty) {
+                  _showForceUpdateDialog(latest, url, notes);
+                }
+              }
             }
 
-            // Centralized Swipe-to-Refresh Handler
+            void _showForceUpdateDialog(String latestVer, String downloadUrl, String notes) {
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (ctx) => PopScope(
+                  canPop: false,
+                  child: AlertDialog(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    title: Row(
+                      children: [
+                        const Icon(Icons.system_update, color: Color(0xFF1E3A8A), size: 28),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text("Update Available (v$latestVer)", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                      ],
+                    ),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("A new version of $APP_TITLE is required to continue.", style: const TextStyle(fontSize: 13, color: Colors.black87)),
+                        if (notes.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text("What's new:\n• $notes", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        ],
+                      ],
+                    ),
+                    actions: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.download),
+                          label: const Text("Download Update Now", style: TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
+                          onPressed: () async {
+                            final Uri uri = Uri.parse(downloadUrl);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
             Future<void> refreshAllData({bool showSnackBar = true}) async {
               try {
                 final response = await callAppsScriptApi({
@@ -299,11 +361,12 @@ jobs:
                     currentAuthData['promotions'] = res['promotions'];
                     currentAuthData['targetReport'] = res['targetReport'];
                     currentAuthData['hasFirstLogin'] = res['hasFirstLogin'];
+                    currentAuthData['appVersionInfo'] = res['appVersionInfo'];
                     hasFirstLogin = res['hasFirstLogin'] == true;
                   });
                   _initControllers();
+                  _checkVersionUpdate(currentAuthData);
 
-                  // Save refreshed payload locally
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setString('loginResponse', jsonEncode(currentAuthData));
 
@@ -483,6 +546,8 @@ jobs:
                                   Text(widget.agentName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
                                   Text("ID: ${widget.userId} | Bank: ${widget.bank}", style: const TextStyle(color: Colors.white70, fontSize: 13)),
                                   Text("Supervisor: ${widget.supervisorName}", style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                                  const SizedBox(height: 4),
+                                  Text("App Version: v$APP_VERSION", style: const TextStyle(color: Colors.white38, fontSize: 10)),
                                 ],
                               ),
                             ),
@@ -829,5 +894,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Atyati_BC_Portal_v1.0
+          name: ATYATI_NE_BC_REPORTING_v1.0
           path: atyati_app/build/app/outputs/flutter-apk/app-release.apk
