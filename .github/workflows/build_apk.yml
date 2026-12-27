@@ -30,17 +30,19 @@ jobs:
           flutter create atyati_app --org=com.atyati.bcportal
           cd atyati_app
 
-          # 2. Add required libraries
+          # 2. Add Android Internet Permission to Manifest
+          sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
+
+          # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 3. Write App Code directly into main.dart
+          # 4. Write App Code directly into main.dart
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
-          // Your Live Google Apps Script Web App URL
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
           void main() async {
@@ -369,7 +371,7 @@ jobs:
           }
           EOF
 
-          # 4. Compile Release APK
+          # 5. Compile Release APK
           flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK Artifact
