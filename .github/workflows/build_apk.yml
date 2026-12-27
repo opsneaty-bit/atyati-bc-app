@@ -58,9 +58,12 @@ jobs:
             final String? savedName = prefs.getString('agentName');
             final String? savedDataJson = prefs.getString('loginResponse');
 
-            Map<String, dynamic>? initialData;
-            if (savedDataJson != null) {
-              try { initialData = jsonDecode(savedDataJson); } catch (_) {}
+            Map<String, dynamic> initialData = {};
+            if (savedDataJson != null && savedDataJson.isNotEmpty) {
+              try {
+                final decoded = jsonDecode(savedDataJson);
+                if (decoded is Map<String, dynamic>) initialData = decoded;
+              } catch (_) {}
             }
 
             runApp(MaterialApp(
@@ -75,7 +78,7 @@ jobs:
                       userId: savedUserId,
                       bank: savedBank,
                       agentName: savedName ?? 'Agent',
-                      authData: initialData ?? {},
+                      authData: initialData,
                     )
                   : const LoginScreen(),
             ));
@@ -118,25 +121,29 @@ jobs:
                 }
 
                 final res = jsonDecode(response.body);
-                if (res['success'] == true) {
+                if (res is Map<String, dynamic> && res['success'] == true) {
                   final prefs = await SharedPreferences.getInstance();
-                  await prefs.setString('bank', res['bank'] ?? selectedBank);
-                  await prefs.setString('userId', res['userId']?.toString() ?? userIdController.text.trim());
-                  await prefs.setString('agentName', res['name'] ?? 'Agent');
+                  final String uId = res['userId']?.toString() ?? userIdController.text.trim();
+                  final String bnk = res['bank']?.toString() ?? selectedBank;
+                  final String name = res['name']?.toString() ?? 'Agent';
+
+                  await prefs.setString('bank', bnk);
+                  await prefs.setString('userId', uId);
+                  await prefs.setString('agentName', name);
                   await prefs.setString('loginResponse', jsonEncode(res));
 
                   if (!mounted) return;
                   Navigator.pushReplacement(
                     context,
                     MaterialPageRoute(builder: (_) => DashboardScreen(
-                      userId: res['userId']?.toString() ?? userIdController.text.trim(),
-                      bank: res['bank'] ?? selectedBank,
-                      agentName: res['name'] ?? 'Agent',
+                      userId: uId,
+                      bank: bnk,
+                      agentName: name,
                       authData: res,
                     )),
                   );
                 } else {
-                  setState(() => errorMsg = res['message'] ?? 'Invalid Credentials.');
+                  setState(() => errorMsg = (res is Map ? res['message']?.toString() : null) ?? 'Invalid Credentials.');
                 }
               } catch (e) {
                 setState(() => errorMsg = "Connection Error: ${e.toString()}");
@@ -238,13 +245,16 @@ jobs:
             @override
             void initState() {
               super.initState();
-              final fields = widget.authData['fields'] as List<dynamic>? ?? [];
-              for (var f in fields) {
-                final String rateStr = (f['rate'] ?? '').toString().toUpperCase().trim();
-                if (rateStr == 'N/A' || rateStr == 'NA' || rateStr == 'NIL' || rateStr == '-') continue;
-                final key = (f['key'] ?? '').toString();
-                if (key.isNotEmpty) {
-                  dynamicControllers[key] = TextEditingController(text: '0');
+              final fields = widget.authData['fields'];
+              if (fields is List) {
+                for (var f in fields) {
+                  if (f is! Map) continue;
+                  final String rateStr = (f['rate'] ?? '').toString().toUpperCase().trim();
+                  if (rateStr == 'N/A' || rateStr == 'NA' || rateStr == 'NIL' || rateStr == '-') continue;
+                  final key = (f['key'] ?? '').toString();
+                  if (key.isNotEmpty) {
+                    dynamicControllers[key] = TextEditingController(text: '0');
+                  }
                 }
               }
             }
@@ -270,7 +280,7 @@ jobs:
                 });
 
                 final res = jsonDecode(response.body);
-                if (res['success'] == true) {
+                if (res is Map && res['success'] == true) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text("✅ Submission Successful!"), backgroundColor: Colors.green),
@@ -278,8 +288,9 @@ jobs:
                   dynamicControllers.forEach((_, controller) => controller.text = '0');
                 } else {
                   if (!mounted) return;
+                  final msg = res is Map ? res['message']?.toString() : 'Submission failed';
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("Error: ${res['message']}"), backgroundColor: Colors.red),
+                    SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
                   );
                 }
               } catch (e) {
@@ -301,13 +312,25 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
-              final promoList = widget.authData['promotions'] as List<dynamic>?;
               Map<String, dynamic>? promo;
-              if (promoList != null && promoList.isNotEmpty) {
-                promo = promoList[0] as Map<String, dynamic>?;
+              final rawPromo = widget.authData['promotions'];
+              if (rawPromo is List && rawPromo.isNotEmpty && rawPromo.first is Map) {
+                promo = Map<String, dynamic>.from(rawPromo.first as Map);
+              } else if (rawPromo is Map) {
+                promo = Map<String, dynamic>.from(rawPromo);
               }
-              final targetReport = widget.authData['targetReport'] as Map<String, dynamic>?;
-              final fields = widget.authData['fields'] as List<dynamic>? ?? [];
+
+              Map<String, dynamic>? targetReport;
+              final rawTarget = widget.authData['targetReport'];
+              if (rawTarget is Map) {
+                targetReport = Map<String, dynamic>.from(rawTarget);
+              }
+
+              List<dynamic> fields = [];
+              final rawFields = widget.authData['fields'];
+              if (rawFields is List) {
+                fields = rawFields;
+              }
 
               return Scaffold(
                 backgroundColor: const Color(0xFFF8FAFC),
@@ -441,9 +464,9 @@ jobs:
             }
 
             Widget _buildTargetCards(Map<String, dynamic> targetReport) {
-              final targets = targetReport['targets'] as Map<String, dynamic>? ?? {};
-              final mis = targetReport['mis'] as Map<String, dynamic>? ?? {};
-              final totals = targetReport['totals'] as Map<String, dynamic>? ?? {};
+              final targets = targetReport['targets'] is Map ? Map<String, dynamic>.from(targetReport['targets'] as Map) : <String, dynamic>{};
+              final mis = targetReport['mis'] is Map ? Map<String, dynamic>.from(targetReport['mis'] as Map) : <String, dynamic>{};
+              final totals = targetReport['totals'] is Map ? Map<String, dynamic>.from(targetReport['totals'] as Map) : <String, dynamic>{};
 
               final products = [
                 {'key': 'apy', 'label': 'APY'},
@@ -517,6 +540,7 @@ jobs:
             List<Widget> _buildDynamicFormFields(List<dynamic> fields) {
               List<Widget> widgets = [];
               for (var f in fields) {
+                if (f is! Map) continue;
                 final String rateStr = (f['rate'] ?? '').toString().trim();
                 final String rateUpper = rateStr.toUpperCase();
                 if (rateUpper == 'N/A' || rateUpper == 'NA' || rateUpper == 'NIL' || rateUpper == '-') continue;
@@ -525,6 +549,7 @@ jobs:
                 if (key.isEmpty) continue;
                 final label = (f['label'] ?? key).toString();
                 final controller = dynamicControllers[key];
+                if (controller == null) continue;
 
                 widgets.add(
                   Padding(
