@@ -36,7 +36,7 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences url_launcher
 
-          # 4. Write App Code with App Renaming & In-App Update Engine
+          # 4. Write App Code with Mandatory Password Reset for 'rcds'
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -127,29 +127,18 @@ jobs:
 
                 final res = jsonDecode(response.body);
                 if (res is Map<String, dynamic> && res['success'] == true) {
-                  final prefs = await SharedPreferences.getInstance();
                   final String uId = res['userId']?.toString() ?? userIdController.text.trim();
                   final String bnk = res['bank']?.toString() ?? selectedBank;
                   final String name = res['name']?.toString() ?? 'Agent';
                   final String supervisor = res['supervisor']?.toString() ?? 'N/A';
+                  final bool mustReset = res['mustChangePassword'] == true || passwordController.text.trim().toLowerCase() == 'rcds';
 
-                  await prefs.setString('bank', bnk);
-                  await prefs.setString('userId', uId);
-                  await prefs.setString('agentName', name);
-                  await prefs.setString('supervisor', supervisor);
-                  await prefs.setString('loginResponse', jsonEncode(res));
-
-                  if (!mounted) return;
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(builder: (_) => DashboardScreen(
-                      userId: uId,
-                      bank: bnk,
-                      agentName: name,
-                      supervisorName: supervisor,
-                      authData: res,
-                    )),
-                  );
+                  if (mustReset) {
+                    if (!mounted) return;
+                    _showFirstTimePasswordDialog(uId, bnk, name, supervisor, res);
+                  } else {
+                    await _proceedToDashboard(uId, bnk, name, supervisor, res);
+                  }
                 } else {
                   setState(() => errorMsg = (res is Map ? res['message']?.toString() : null) ?? 'Invalid Credentials.');
                 }
@@ -158,6 +147,140 @@ jobs:
               } finally {
                 if (mounted) setState(() => isLoading = false);
               }
+            }
+
+            Future<void> _proceedToDashboard(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString('bank', bnk);
+              await prefs.setString('userId', uId);
+              await prefs.setString('agentName', name);
+              await prefs.setString('supervisor', supervisor);
+              await prefs.setString('loginResponse', jsonEncode(res));
+
+              if (!mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => DashboardScreen(
+                  userId: uId,
+                  bank: bnk,
+                  agentName: name,
+                  supervisorName: supervisor,
+                  authData: res,
+                )),
+              );
+            }
+
+            void _showFirstTimePasswordDialog(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) {
+              final newPassController = TextEditingController();
+              final confirmPassController = TextEditingController();
+              String dialogError = '';
+              bool isResetting = false;
+
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (ctx) => StatefulBuilder(
+                  builder: (context, setDialogState) {
+                    return PopScope(
+                      canPop: false,
+                      child: AlertDialog(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        title: const Row(
+                          children: [
+                            Icon(Icons.security, color: Color(0xFF1E3A8A), size: 28),
+                            SizedBox(width: 8),
+                            Expanded(child: Text("Change Default Password", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                          ],
+                        ),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "You are currently using the default password ('rcds'). Please set a new secure password to proceed.",
+                              style: TextStyle(fontSize: 13, color: Colors.black87),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: newPassController,
+                              obscureText: true,
+                              decoration: const InputDecoration(labelText: "New Password", border: OutlineInputBorder()),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: confirmPassController,
+                              obscureText: true,
+                              decoration: const InputDecoration(labelText: "Confirm New Password", border: OutlineInputBorder()),
+                            ),
+                            if (dialogError.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(dialogError, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                        actions: [
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
+                              onPressed: isResetting ? null : () async {
+                                final newP = newPassController.text.trim();
+                                final confP = confirmPassController.text.trim();
+
+                                if (newP.isEmpty || confP.isEmpty) {
+                                  setDialogState(() => dialogError = "Please fill both password fields.");
+                                  return;
+                                }
+                                if (newP.toLowerCase() == 'rcds') {
+                                  setDialogState(() => dialogError = "New password cannot be 'rcds'.");
+                                  return;
+                                }
+                                if (newP.length < 4) {
+                                  setDialogState(() => dialogError = "Password must be at least 4 characters long.");
+                                  return;
+                                }
+                                if (newP != confP) {
+                                  setDialogState(() => dialogError = "Passwords do not match.");
+                                  return;
+                                }
+
+                                setDialogState(() { isResetting = true; dialogError = ''; });
+
+                                try {
+                                  final changeRes = await callAppsScriptApi({
+                                    "action": "changePassword",
+                                    "bank": bnk,
+                                    "userId": uId,
+                                    "oldPassword": "rcds",
+                                    "newPassword": newP,
+                                  });
+
+                                  final cData = jsonDecode(changeRes.body);
+                                  if (cData is Map && cData['success'] == true) {
+                                    if (!mounted) return;
+                                    Navigator.of(ctx).pop();
+                                    await _proceedToDashboard(uId, bnk, name, supervisor, res);
+                                  } else {
+                                    setDialogState(() => dialogError = cData['message']?.toString() ?? "Password update failed.");
+                                  }
+                                } catch (e) {
+                                  setDialogState(() => dialogError = "Connection Error: ${e.toString()}");
+                                } finally {
+                                  setDialogState(() => isResetting = false);
+                                }
+                              },
+                              child: isResetting 
+                                  ? const CircularProgressIndicator(color: Colors.white) 
+                                  : const Text("Save New Password & Continue", style: TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              );
             }
 
             @override
