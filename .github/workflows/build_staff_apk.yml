@@ -30,7 +30,7 @@ jobs:
           flutter create atyati_staff_app --org=com.atyati.bcstaff
           cd atyati_staff_app
 
-          # 2. Add Android Internet Permission safely inside manifest root
+          # 2. Add Android Internet Permission safely
           python3 -c "
           manifest_path = 'android/app/src/main/AndroidManifest.xml'
           with open(manifest_path, 'r') as f:
@@ -54,7 +54,7 @@ jobs:
 
           const String APP_TITLE = "ATYATI NE BC STAFF PORTAL";
           const String APP_VERSION = "1.0";
-          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
