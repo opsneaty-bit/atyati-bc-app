@@ -36,7 +36,7 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 4. Write App Code directly into main.dart
+          # 4. Write App Code with 3-Tab Layout, EOD Lock & Bank Messages
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -56,6 +56,7 @@ jobs:
             final String? savedUserId = prefs.getString('userId');
             final String? savedBank = prefs.getString('bank');
             final String? savedName = prefs.getString('agentName');
+            final String? savedSupervisor = prefs.getString('supervisor');
             final String? savedDataJson = prefs.getString('loginResponse');
 
             Map<String, dynamic> initialData = {};
@@ -78,6 +79,7 @@ jobs:
                       userId: savedUserId,
                       bank: savedBank,
                       agentName: savedName ?? 'Agent',
+                      supervisorName: savedSupervisor ?? 'N/A',
                       authData: initialData,
                     )
                   : const LoginScreen(),
@@ -126,10 +128,12 @@ jobs:
                   final String uId = res['userId']?.toString() ?? userIdController.text.trim();
                   final String bnk = res['bank']?.toString() ?? selectedBank;
                   final String name = res['name']?.toString() ?? 'Agent';
+                  final String supervisor = res['supervisor']?.toString() ?? 'N/A';
 
                   await prefs.setString('bank', bnk);
                   await prefs.setString('userId', uId);
                   await prefs.setString('agentName', name);
+                  await prefs.setString('supervisor', supervisor);
                   await prefs.setString('loginResponse', jsonEncode(res));
 
                   if (!mounted) return;
@@ -139,6 +143,7 @@ jobs:
                       userId: uId,
                       bank: bnk,
                       agentName: name,
+                      supervisorName: supervisor,
                       authData: res,
                     )),
                   );
@@ -224,6 +229,7 @@ jobs:
             final String userId;
             final String bank;
             final String agentName;
+            final String supervisorName;
             final Map<String, dynamic> authData;
 
             const DashboardScreen({
@@ -231,6 +237,7 @@ jobs:
               required this.userId,
               required this.bank,
               required this.agentName,
+              required this.supervisorName,
               required this.authData,
             });
 
@@ -239,12 +246,16 @@ jobs:
           }
 
           class _DashboardScreenState extends State<DashboardScreen> {
+            int _currentIndex = 0;
             final Map<String, TextEditingController> dynamicControllers = {};
             bool isSubmitting = false;
+            bool hasFirstLogin = false;
 
             @override
             void initState() {
               super.initState();
+              hasFirstLogin = widget.authData['hasFirstLogin'] == true;
+
               final fields = widget.authData['fields'];
               if (fields is List) {
                 for (var f in fields) {
@@ -265,7 +276,51 @@ jobs:
               super.dispose();
             }
 
-            Future<void> submitReport(String action) async {
+            Future<void> submitFirstLogin() async {
+              setState(() => isSubmitting = true);
+              try {
+                final response = await callAppsScriptApi({
+                  "action": "submitFirstLogin",
+                  "agentInfo": jsonEncode({
+                    "userId": widget.userId,
+                    "bank": widget.bank,
+                    "name": widget.agentName,
+                    "supervisor": widget.supervisorName,
+                  }),
+                });
+
+                final res = jsonDecode(response.body);
+                if (res is Map && res['success'] == true) {
+                  setState(() => hasFirstLogin = true);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("✅ Morning Attendance Marked Successfully!"), backgroundColor: Colors.green),
+                  );
+                } else {
+                  if (!mounted) return;
+                  final msg = res is Map ? res['message']?.toString() : 'Failed to submit attendance';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
+                  );
+                }
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
+                );
+              } finally {
+                if (mounted) setState(() => isSubmitting = false);
+              }
+            }
+
+            Future<void> submitEodReport() async {
+              if (!hasFirstLogin) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("🔒 Please submit 1st Login Attendance before submitting EOD Report."), backgroundColor: Colors.orange),
+                );
+                return;
+              }
+
               setState(() => isSubmitting = true);
               try {
                 final Map<String, String> formData = {};
@@ -274,8 +329,13 @@ jobs:
                 });
 
                 final response = await callAppsScriptApi({
-                  "action": action,
-                  "agentInfo": jsonEncode({"userId": widget.userId, "bank": widget.bank, "name": widget.agentName}),
+                  "action": "submitLastLogin",
+                  "agentInfo": jsonEncode({
+                    "userId": widget.userId,
+                    "bank": widget.bank,
+                    "name": widget.agentName,
+                    "supervisor": widget.supervisorName,
+                  }),
                   "formData": jsonEncode(formData),
                 });
 
@@ -283,7 +343,7 @@ jobs:
                 if (res is Map && res['success'] == true) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("✅ Submission Successful!"), backgroundColor: Colors.green),
+                    const SnackBar(content: Text("✅ EOD Business Report Submitted Successfully!"), backgroundColor: Colors.green),
                   );
                   dynamicControllers.forEach((_, controller) => controller.text = '0');
                 } else {
@@ -312,26 +372,6 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
-              Map<String, dynamic>? promo;
-              final rawPromo = widget.authData['promotions'];
-              if (rawPromo is List && rawPromo.isNotEmpty && rawPromo.first is Map) {
-                promo = Map<String, dynamic>.from(rawPromo.first as Map);
-              } else if (rawPromo is Map) {
-                promo = Map<String, dynamic>.from(rawPromo);
-              }
-
-              Map<String, dynamic>? targetReport;
-              final rawTarget = widget.authData['targetReport'];
-              if (rawTarget is Map) {
-                targetReport = Map<String, dynamic>.from(rawTarget);
-              }
-
-              List<dynamic> fields = [];
-              final rawFields = widget.authData['fields'];
-              if (rawFields is List) {
-                fields = rawFields;
-              }
-
               return Scaffold(
                 backgroundColor: const Color(0xFFF8FAFC),
                 appBar: AppBar(
@@ -342,91 +382,212 @@ jobs:
                     IconButton(icon: const Icon(Icons.logout), onPressed: logout, tooltip: "Logout / Reset Device"),
                   ],
                 ),
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Agent Header Card
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E3A8A),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            const CircleAvatar(
-                              backgroundColor: Colors.white24,
-                              child: Icon(Icons.person, color: Colors.white),
-                            ),
-                            const SizedBox(width: 12),
-                            Column(
+                body: IndexedStack(
+                  index: _currentIndex,
+                  children: [
+                    _buildHomeTab(),
+                    _buildTargetsTab(),
+                    _buildReportingTab(),
+                  ],
+                ),
+                bottomNavigationBar: BottomNavigationBar(
+                  currentIndex: _currentIndex,
+                  selectedItemColor: const Color(0xFF1E3A8A),
+                  unselectedItemColor: Colors.grey,
+                  onTap: (index) => setState(() => _currentIndex = index),
+                  items: const [
+                    BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
+                    BottomNavigationBarItem(icon: Icon(Icons.track_changes), label: "Targets"),
+                    BottomNavigationBarItem(icon: Icon(Icons.assignment), label: "Reporting"),
+                  ],
+                ),
+              );
+            }
+
+            // --- TAB 1: HOME SCREEN ---
+            Widget _buildHomeTab() {
+              final bankMessage = widget.authData['bankMessage']?.toString();
+              List<dynamic> promosList = [];
+              final rawPromos = widget.authData['promotions'];
+              if (rawPromos is List) promosList = rawPromos;
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Agent Profile Card
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E3A8A),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            backgroundColor: Colors.white24,
+                            child: Icon(Icons.person, color: Colors.white),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(widget.agentName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
                                 Text("ID: ${widget.userId} | Bank: ${widget.bank}", style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                Text("Supervisor: ${widget.supervisorName}", style: const TextStyle(color: Colors.white60, fontSize: 12)),
                               ],
                             ),
-                          ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 1. Bank Directives Card (From Bank_Messages sheet)
+                    if (bankMessage != null && bankMessage.isNotEmpty) ...[
+                      Card(
+                        color: const Color(0xFFEFF6FF),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.volume_up, color: Color(0xFF1D4ED8)),
+                                  const SizedBox(width: 8),
+                                  Text("${widget.bank} Operational Directive", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(bankMessage, style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B))),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
+                    ],
 
-                      // 1. Notice Board Banner Card
-                      if (promo != null) ...[
-                        Card(
-                          color: const Color(0xFFEBF8FF),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3182CE))),
+                    // 2. Notice Board & Campaign Banners (From Home_Promotions sheet)
+                    if (promosList.isNotEmpty) ...[
+                      const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                      const SizedBox(height: 8),
+                      ...promosList.map((p) {
+                        if (p is! Map) return const SizedBox.shrink();
+                        final title = (p['title'] ?? 'Notice Board').toString();
+                        final message = (p['message'] ?? '').toString();
+                        final imageUrl = (p['imageUrl'] ?? '').toString();
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           child: Padding(
-                            padding: const EdgeInsets.all(16.0),
+                            padding: const EdgeInsets.all(14.0),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
                                   children: [
-                                    const Icon(Icons.campaign, color: Color(0xFF2B6CB0)),
+                                    const Icon(Icons.campaign, color: Color(0xFFD97706)),
                                     const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        (promo['title'] ?? 'Notice Board & Campaign Updates').toString(),
-                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2C5282)),
-                                      ),
-                                    ),
+                                    Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF92400E)))),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                if ((promo['imageUrl'] ?? '').toString().isNotEmpty)
+                                if (imageUrl.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(8),
                                     child: Image.network(
-                                      promo['imageUrl'].toString(),
-                                      height: 180,
+                                      imageUrl,
+                                      height: 160,
                                       width: double.infinity,
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                     ),
                                   ),
+                                ],
                                 const SizedBox(height: 8),
-                                Text((promo['message'] ?? '').toString(), style: const TextStyle(fontSize: 13, color: Color(0xFF2D3748))),
+                                Text(message, style: const TextStyle(fontSize: 13, color: Color(0xFF374151))),
                               ],
                             ),
                           ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              );
+            }
+
+            // --- TAB 2: TARGETS SCREEN ---
+            Widget _buildTargetsTab() {
+              Map<String, dynamic>? targetReport;
+              final rawTarget = widget.authData['targetReport'];
+              if (rawTarget is Map) targetReport = Map<String, dynamic>.from(rawTarget);
+
+              if (targetReport == null || targetReport['targets'] == null) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24.0),
+                    child: Text("No target metrics found for this month.", style: TextStyle(color: Colors.grey)),
+                  ),
+                );
+              }
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text("Monthly Target vs. Achievement", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                    const SizedBox(height: 4),
+                    const Text("Comparison between Agent Self-Reports and Official Bank MIS", style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 16),
+                    _buildTargetCards(targetReport),
+                  ],
+                ),
+              );
+            }
+
+            // --- TAB 3: REPORTING SCREEN ---
+            Widget _buildReportingTab() {
+              List<dynamic> fields = [];
+              final rawFields = widget.authData['fields'];
+              if (rawFields is List) fields = rawFields;
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1st Login Morning Attendance Card
+                    const Text("Morning 1st Login Attendance", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                    const SizedBox(height: 8),
+                    if (hasFirstLogin)
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF10B981)),
                         ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // 2. Monthly Target Progress Cards
-                      if (targetReport != null && targetReport['targets'] != null) ...[
-                        const Text("Monthly Target Progress", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                        const SizedBox(height: 8),
-                        _buildTargetCards(targetReport),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // 1st Login Attendance Button
-                      const Text("Morning 1st Login", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                      const SizedBox(height: 8),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                "✅ Morning Attendance Marked Today\nAllowed only once per day.",
+                                style: TextStyle(color: Color(0xFF065F46), fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
                       SizedBox(
                         width: double.infinity,
                         height: 50,
@@ -434,16 +595,41 @@ jobs:
                           icon: const Icon(Icons.wb_sunny, color: Colors.amber),
                           label: const Text("Submit Morning Attendance (1-Tap)", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
-                          onPressed: isSubmitting ? null : () => submitReport("submitFirstLogin"),
+                          onPressed: isSubmitting ? null : submitFirstLogin,
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      const SizedBox(height: 16),
 
-                      // 3. Bank-Specific Dynamic EOD Business Report Form
-                      Text("${widget.bank} Evening EOD Business Report", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                      const SizedBox(height: 12),
+                    const SizedBox(height: 24),
+                    const Divider(),
+                    const SizedBox(height: 16),
+
+                    // Evening EOD Business Report
+                    Text("${widget.bank} Evening EOD Business Report", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                    const SizedBox(height: 12),
+
+                    if (!hasFirstLogin) ...[
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFF59E0B)),
+                        ),
+                        child: const Column(
+                          children: [
+                            Icon(Icons.lock, color: Color(0xFFD97706), size: 40),
+                            SizedBox(height: 8),
+                            Text("EOD Report is Locked", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
+                            SizedBox(height: 4),
+                            Text(
+                              "Please complete your Morning 1st Login Attendance first to unlock evening business reporting.",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
                       ..._buildDynamicFormFields(fields),
                       const SizedBox(height: 16),
                       SizedBox(
@@ -453,12 +639,12 @@ jobs:
                           icon: const Icon(Icons.send),
                           label: const Text("Submit EOD Business Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
-                          onPressed: isSubmitting ? null : () => submitReport("submitLastLogin"),
+                          onPressed: isSubmitting ? null : submitEodReport,
                         ),
                       ),
-                      const SizedBox(height: 24),
                     ],
-                  ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
               );
             }
@@ -493,20 +679,20 @@ jobs:
 
                 cards.add(
                   Card(
-                    margin: const EdgeInsets.only(bottom: 8),
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: Padding(
-                      padding: const EdgeInsets.all(12.0),
+                      padding: const EdgeInsets.all(14.0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text("$seq. ${item['label']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              Text("$seq. ${item['label']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               Text("Target: $targetVal", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.grey)),
                             ],
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
