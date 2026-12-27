@@ -36,7 +36,7 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences url_launcher
 
-          # 4. Write App Code with Dynamic Banks & Active Agent Security
+          # 4. Write App Code with Promotions on Top & Restored Web App URL
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -46,7 +46,7 @@ jobs:
 
           const String APP_TITLE = "ATYATI NE BC REPORTING";
           const String APP_VERSION = "1.0";
-          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
+          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
@@ -658,7 +658,7 @@ jobs:
               );
             }
 
-            // --- TAB 1: HOME SCREEN ---
+            // --- TAB 1: HOME SCREEN (PROMOTIONS ON TOP, THEN BANK MESSAGE) ---
             Widget _buildHomeTab() {
               final bankMessage = currentAuthData['bankMessage']?.toString();
               List<dynamic> promosList = [];
@@ -704,33 +704,7 @@ jobs:
                       ),
                       const SizedBox(height: 16),
 
-                      // 1. Bank Directives Card (From Bank_Messages sheet)
-                      if (bankMessage != null && bankMessage.isNotEmpty) ...[
-                        Card(
-                          color: const Color(0xFFEFF6FF),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.volume_up, color: Color(0xFF1D4ED8)),
-                                    const SizedBox(width: 8),
-                                    Text("${widget.bank} Operational Directive", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text(bankMessage, style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B))),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // 2. Notice Board & Campaign Banners (From Home_Promotions sheet)
+                      // 1. Notice Board & Campaign Banners (ON TOP NOW)
                       if (promosList.isNotEmpty) ...[
                         const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
                         const SizedBox(height: 8),
@@ -775,6 +749,32 @@ jobs:
                             ),
                           );
                         }),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // 2. Bank Directives Card (BELOW PROMOTIONS)
+                      if (bankMessage != null && bankMessage.isNotEmpty) ...[
+                        Card(
+                          color: const Color(0xFFEFF6FF),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.volume_up, color: Color(0xFF1D4ED8)),
+                                    const SizedBox(width: 8),
+                                    Text("${widget.bank} Operational Directive", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(bankMessage, style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B))),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ],
                   ),
