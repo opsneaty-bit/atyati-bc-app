@@ -36,34 +36,32 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences
 
-          # 4. Write App Code with Google Apps Script 302 Redirect Handler directly into main.dart
+          # 4. Write App Code with Redirect Handler directly into main.dart
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
 
-          // Your Live Google Apps Script Web App URL
           const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
-          // Custom Helper to Preserve POST Payload across Google Apps Script 302 Redirects
+          // Custom Redirect Handler: Preserves POST payload across Google Apps Script 302 Redirects
           Future<http.Response> postToAppsScript(String url, Map<String, dynamic> bodyData) async {
             final client = http.Client();
             try {
               final bodyJson = jsonEncode(bodyData);
               final request = http.Request('POST', Uri.parse(url))
-                ..headers['Content-Type'] = 'text/plain;charset=utf-8'
+                ..headers['Content-Type'] = 'application/json'
                 ..body = bodyJson
                 ..followRedirects = false;
 
               final response = await client.send(request);
 
-              // Handle Google Apps Script 302 / 307 Redirects without dropping POST data
               if (response.statusCode >= 300 && response.statusCode < 400) {
                 final redirectUrl = response.headers['location'];
-                if (redirectUrl != null) {
+                if (redirectUrl != null && redirectUrl.isNotEmpty) {
                   final redirectRequest = http.Request('POST', Uri.parse(redirectUrl))
-                    ..headers['Content-Type'] = 'text/plain;charset=utf-8'
+                    ..headers['Content-Type'] = 'application/json'
                     ..body = bodyJson;
                   final finalResponse = await client.send(redirectRequest);
                   return await http.Response.fromStream(finalResponse);
@@ -130,7 +128,7 @@ jobs:
                 ).timeout(const Duration(seconds: 15));
 
                 if (response.body.isEmpty) {
-                  setState(() => errorMsg = "Server returned empty response. Please verify deployment access.");
+                  setState(() => errorMsg = "Server returned empty response. Check deployment permissions.");
                   return;
                 }
 
