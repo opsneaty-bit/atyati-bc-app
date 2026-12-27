@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
@@ -30,7 +30,7 @@ jobs:
           flutter create atyati_staff_app --org=com.atyati.bcstaff
           cd atyati_staff_app
 
-          # 2. Add Android Internet Permission using proven sed pattern
+          # 2. Add Android Internet Permission
           sed -i '/\<manifest/a \    \<uses-permission android:name="android.permission.INTERNET"\/>' android/app/src/main/AndroidManifest.xml
 
           # 3. Add required packages
@@ -83,9 +83,6 @@ jobs:
             ));
           }
 
-          /* ======================================================================== */
-          /* STAFF LOGIN SCREEN                                                       */
-          /* ======================================================================== */
           class StaffLoginScreen extends StatefulWidget {
             const StaffLoginScreen({super.key});
 
@@ -334,9 +331,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* STAFF DASHBOARD SCREEN                                                   */
-          /* ======================================================================== */
           class StaffDashboardScreen extends StatefulWidget {
             final String staffId;
             final String staffName;
@@ -418,9 +412,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* TAB 1: TODAY'S ATTENDANCE COMPLIANCE                                     */
-          /* ======================================================================== */
           class AttendanceTab extends StatefulWidget {
             final String staffId;
             final String roleLevel;
@@ -466,6 +457,7 @@ jobs:
               List<dynamic> agents = data['allAgentsAudit'] is List ? data['allAgentsAudit'] : [];
               if (searchQuery.isNotEmpty) {
                 agents = agents.where((a) {
+                  if (a is! Map) return false;
                   final name = (a['name'] ?? '').toString().toLowerCase();
                   final uId = (a['userId'] ?? '').toString().toLowerCase();
                   return name.contains(searchQuery.toLowerCase()) || uId.contains(searchQuery.toLowerCase());
@@ -509,7 +501,9 @@ jobs:
                         physics: const NeverScrollablePhysics(),
                         itemCount: agents.length,
                         itemBuilder: (context, index) {
-                          final a = agents[index] as Map<String, dynamic>;
+                          final raw = agents[index];
+                          if (raw is! Map) return const SizedBox.shrink();
+                          final a = Map<String, dynamic>.from(raw);
                           final String fTime = a['fTime']?.toString() ?? 'Pending';
                           final bool isOnTime = a['isOnTime'] == true;
                           final String lTime = a['lTime']?.toString() ?? 'Pending';
@@ -517,8 +511,8 @@ jobs:
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             child: ListTile(
-                              title: Text("${a['name']} (${a['userId']})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                              subtitle: Text("Sup: ${a['supervisorName']} | Bank: ${a['bank']} (${a['branch']})", style: const TextStyle(fontSize: 12)),
+                              title: Text("${a['name'] ?? 'Agent'} (${a['userId'] ?? 'N/A'})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              subtitle: Text("Sup: ${a['supervisorName'] ?? 'N/A'} | Bank: ${a['bank'] ?? ''} (${a['branch'] ?? ''})", style: const TextStyle(fontSize: 12)),
                               trailing: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -571,9 +565,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* TAB 2: AGENT ROSTER MANAGER                                              */
-          /* ======================================================================== */
           class RosterTab extends StatefulWidget {
             final String staffId;
             final String roleLevel;
@@ -611,14 +602,15 @@ jobs:
             }
 
             void _showAgentFormModal([Map<String, dynamic>? existing]) {
-              final bankController = TextEditingController(text: existing?['bank']?.toString() ?? 'PNB');
-              final userIdController = TextEditingController(text: existing?['userId']?.toString() ?? '');
-              final nameController = TextEditingController(text: existing?['name']?.toString() ?? '');
-              final passController = TextEditingController(text: existing?['password']?.toString() ?? 'rcds');
-              final phoneController = TextEditingController(text: existing?['phone']?.toString() ?? '');
-              final branchController = TextEditingController(text: existing?['branch']?.toString() ?? '');
-              final distController = TextEditingController(text: existing?['district']?.toString() ?? '');
-              String status = existing?['status']?.toString() ?? 'Active';
+              final Map<String, dynamic> data = existing ?? {};
+              final bankController = TextEditingController(text: (data['bank'] ?? 'PNB').toString());
+              final userIdController = TextEditingController(text: (data['userId'] ?? '').toString());
+              final nameController = TextEditingController(text: (data['name'] ?? '').toString());
+              final passController = TextEditingController(text: (data['password'] ?? 'rcds').toString());
+              final phoneController = TextEditingController(text: (data['phone'] ?? '').toString());
+              final branchController = TextEditingController(text: (data['branch'] ?? '').toString());
+              final distController = TextEditingController(text: (data['district'] ?? '').toString());
+              String status = (data['status'] ?? 'Active').toString();
               if (status != 'Active' && status != 'Inactive') status = 'Active';
               bool isSubmitting = false;
 
@@ -718,6 +710,7 @@ jobs:
               List<dynamic> filtered = agents;
               if (searchQuery.isNotEmpty) {
                 filtered = agents.where((a) {
+                  if (a is! Map) return false;
                   final name = (a['name'] ?? '').toString().toLowerCase();
                   final uId = (a['userId'] ?? '').toString().toLowerCase();
                   return name.contains(searchQuery.toLowerCase()) || uId.contains(searchQuery.toLowerCase());
@@ -753,13 +746,15 @@ jobs:
                           physics: const NeverScrollablePhysics(),
                           itemCount: filtered.length,
                           itemBuilder: (context, index) {
-                            final a = filtered[index] as Map<String, dynamic>;
+                            final raw = filtered[index];
+                            if (raw is! Map) return const SizedBox.shrink();
+                            final a = Map<String, dynamic>.from(raw);
 
                             return Card(
                               margin: const EdgeInsets.only(bottom: 10),
                               child: ListTile(
-                                title: Text("${a['name']} (${a['userId']})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                subtitle: Text("Bank: ${a['bank']} | Branch: ${a['branch']} | Sup: ${a['supervisorName']}", style: const TextStyle(fontSize: 12)),
+                                title: Text("${a['name'] ?? 'Agent'} (${a['userId'] ?? 'N/A'})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                subtitle: Text("Bank: ${a['bank'] ?? ''} | Branch: ${a['branch'] ?? ''} | Sup: ${a['supervisorName'] ?? 'N/A'}", style: const TextStyle(fontSize: 12)),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -787,9 +782,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* TAB 3: MONTHLY PERFORMANCE TRACKER                                       */
-          /* ======================================================================== */
           class PerformanceTab extends StatefulWidget {
             final String staffId;
             final String roleLevel;
@@ -882,7 +874,9 @@ jobs:
                         physics: const NeverScrollablePhysics(),
                         itemCount: agentTotals.length,
                         itemBuilder: (context, index) {
-                          final a = agentTotals[index] as Map<String, dynamic>;
+                          final raw = agentTotals[index];
+                          if (raw is! Map) return const SizedBox.shrink();
+                          final a = Map<String, dynamic>.from(raw);
                           return Card(
                             margin: const EdgeInsets.only(bottom: 12),
                             child: Padding(
@@ -890,8 +884,8 @@ jobs:
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text("${a['name']} (${a['userId']})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E3A8A))),
-                                  Text("Sup: ${a['supervisorName']} | Bank: ${a['bank']}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                                  Text("${a['name'] ?? 'Agent'} (${a['userId'] ?? 'N/A'})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E3A8A))),
+                                  Text("Sup: ${a['supervisorName'] ?? 'N/A'} | Bank: ${a['bank'] ?? ''}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
                                   const Divider(height: 16),
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -926,9 +920,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* TAB 4: BRANCH & BANK SUMMARY                                             */
-          /* ======================================================================== */
           class SummaryTab extends StatefulWidget {
             final String staffId;
             final String roleLevel;
@@ -978,7 +969,10 @@ jobs:
                   padding: const EdgeInsets.all(16.0),
                   itemCount: branchList.length,
                   itemBuilder: (context, index) {
-                    final b = branchList[index] as Map<String, dynamic>;
+                    final raw = branchList[index];
+                    if (raw is! Map) return const SizedBox.shrink();
+                    final b = Map<String, dynamic>.from(raw);
+
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: Padding(
@@ -986,7 +980,7 @@ jobs:
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text("${b['branchName']} (${b['bankName']})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E3A8A))),
+                            Text("${b['branchName'] ?? 'Branch'} (${b['bankName'] ?? ''})", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF1E3A8A))),
                             const SizedBox(height: 6),
                             Text("Total Agents: ${b['agentCount'] ?? 0} | Active Reporting: ${b['activeReporting'] ?? 0}", style: const TextStyle(fontSize: 12)),
                             const Divider(),
@@ -1008,9 +1002,6 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* TAB 5: PORTAL GOVERNANCE (L2 & L3 EXCLUSIVE)                             */
-          /* ======================================================================== */
           class GovernanceTab extends StatefulWidget {
             final String staffId;
             final String roleLevel;
@@ -1088,16 +1079,21 @@ jobs:
             }
           }
 
-          /* ======================================================================== */
-          /* AGENT FULL PROFILE & WHATSAPP MODAL                                      */
-          /* ======================================================================== */
           void _openAgentProfileModal(BuildContext context, String userId) {
             showDialog(
               context: context,
-              builder: (ctx) => const AlertDialog(
-                content: SizedBox(
-                  height: 100,
-                  child: Center(child: CircularProgressIndicator()),
+              barrierDismissible: false,
+              builder: (ctx) => const Dialog(
+                child: Padding(
+                  padding: EdgeInsets.all(20.0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(width: 16),
+                      Text("Loading Profile..."),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1108,21 +1104,27 @@ jobs:
             }).then((response) {
               if (context.mounted) {
                 Navigator.of(context, rootNavigator: true).pop();
-                final parsed = jsonDecode(response.body);
-                if (parsed is Map<String, dynamic> && parsed['success'] == true) {
-                  _showProfileDialog(context, parsed);
-                }
+                try {
+                  final parsed = jsonDecode(response.body);
+                  if (parsed is Map && parsed['success'] == true) {
+                    _showProfileDialog(context, Map<String, dynamic>.from(parsed));
+                  }
+                } catch (_) {}
+              }
+            }).catchError((_) {
+              if (context.mounted) {
+                Navigator.of(context, rootNavigator: true).pop();
               }
             });
           }
 
           void _showProfileDialog(BuildContext context, Map<String, dynamic> data) {
-            final p = data['profile'] is Map ? data['profile'] : {};
-            final m = data['mis'] is Map ? data['mis'] : {};
-            final ag = data['agentSummary'] is Map ? data['agentSummary'] : {};
+            final p = data['profile'] is Map ? Map<String, dynamic>.from(data['profile']) : {};
+            final m = data['mis'] is Map ? Map<String, dynamic>.from(data['mis']) : {};
+            final ag = data['agentSummary'] is Map ? Map<String, dynamic>.from(data['agentSummary']) : {};
 
-            final String shareMsg = "BC Agent Report: ${p['name']} (${p['userId']})\n"
-                "Bank: ${p['bank']} | Branch: ${p['branch']}\n"
+            final String shareMsg = "BC Agent Report: ${p['name'] ?? ''} (${p['userId'] ?? ''})\n"
+                "Bank: ${p['bank'] ?? ''} | Branch: ${p['branch'] ?? ''}\n"
                 "Accounts Opened: MIS (${m['acOpen'] ?? 0}) / Self (${ag['acOpen'] ?? 0})\n"
                 "Txn Count: MIS (${m['txnCount'] ?? 0}) / Self (${ag['txnDone'] ?? 0})\n"
                 "APY: MIS (${m['apy'] ?? 0}) / Self (${ag['apy'] ?? 0})";
@@ -1130,14 +1132,14 @@ jobs:
             showDialog(
               context: context,
               builder: (ctx) => AlertDialog(
-                title: Text("${p['name']} (${p['userId']})", style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: Text("${p['name'] ?? 'Agent'} (${p['userId'] ?? 'N/A'})", style: const TextStyle(fontWeight: FontWeight.bold)),
                 content: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text("Bank: ${p['bank']} | Branch: ${p['branch']}"),
-                      Text("Phone: ${p['phone']} | District: ${p['district']}"),
+                      Text("Bank: ${p['bank'] ?? ''} | Branch: ${p['branch'] ?? ''}"),
+                      Text("Phone: ${p['phone'] ?? ''} | District: ${p['district'] ?? ''}"),
                       const Divider(),
                       const Text("Performance Metrics:", style: TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 6),
