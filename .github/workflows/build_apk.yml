@@ -38,998 +38,998 @@ jobs:
 
           # 4. Write App Code with 2-Line EOD Reporting Layout
           cat << 'EOF' > lib/main.dart
-import 'dart:convert';
-import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
+          import 'dart:convert';
+          import 'package:flutter/material.dart';
+          import 'package:http/http.dart' as http;
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:url_launcher/url_launcher.dart';
 
-const String APP_TITLE = "ATYATI NE BC REPORTING";
-const String APP_VERSION = "1.0";
-const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+          const String APP_TITLE = "ATYATI NE BC REPORTING";
+          const String APP_VERSION = "1.0";
+          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
 
-Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
-  final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
-  return await http.get(uri).timeout(const Duration(seconds: 15));
-}
-
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final prefs = await SharedPreferences.getInstance();
-  final String? savedUserId = prefs.getString('userId');
-  final String? savedBank = prefs.getString('bank');
-  final String? savedName = prefs.getString('agentName');
-  final String? savedSupervisor = prefs.getString('supervisor');
-  final String? savedDataJson = prefs.getString('loginResponse');
-  Map<String, dynamic> initialData = {};
-  if (savedDataJson != null && savedDataJson.isNotEmpty) {
-    try {
-      final decoded = jsonDecode(savedDataJson);
-      if (decoded is Map<String, dynamic>) initialData = decoded;
-    } catch (_) {}
-  }
-  runApp(MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: APP_TITLE,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A8A)),
-    ),
-    home: (savedUserId != null && savedBank != null)
-        ? DashboardScreen(
-            userId: savedUserId,
-            bank: savedBank,
-            agentName: savedName ?? 'Agent',
-            supervisorName: savedSupervisor ?? 'N/A',
-            authData: initialData,
-          )
-        : const LoginScreen(),
-  ));
-}
-
-class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
-  @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen> {
-  String selectedBank = 'PNB';
-  List<String> banks = ['PNB', 'UCO', 'CBI', 'IDBI', 'IDFC', 'AGVB', 'IND', 'BOB'];
-  final userIdController = TextEditingController();
-  final passwordController = TextEditingController();
-  bool isLoading = false;
-  String errorMsg = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchAvailableBanks();
-  }
-
-  Future<void> _fetchAvailableBanks() async {
-    try {
-      final response = await callAppsScriptApi({"action": "getAvailableBanks"});
-      if (response.body.isNotEmpty) {
-        final res = jsonDecode(response.body);
-        if (res is Map && res['success'] == true && res['banks'] is List) {
-          final List<String> fetched = List<String>.from(res['banks']);
-          if (fetched.isNotEmpty) {
-            setState(() {
-              banks = fetched;
-              if (!banks.contains(selectedBank)) {
-                selectedBank = banks.first;
-              }
-            });
+          Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
+            final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
+            return await http.get(uri).timeout(const Duration(seconds: 15));
           }
-        }
-      }
-    } catch (_) {}
-  }
 
-  Future<void> login() async {
-    if (userIdController.text.isEmpty || passwordController.text.isEmpty) {
-      setState(() => errorMsg = "Please enter User ID and Password.");
-      return;
-    }
-    setState(() { isLoading = true; errorMsg = ''; });
-    try {
-      final response = await callAppsScriptApi({
-        "action": "authenticate",
-        "bank": selectedBank,
-        "userId": userIdController.text.trim(),
-        "password": passwordController.text.trim(),
-      });
-      if (response.body.isEmpty) {
-        setState(() => errorMsg = "Server returned empty response.");
-        return;
-      }
-      final res = jsonDecode(response.body);
-      if (res is Map<String, dynamic> && res['success'] == true) {
-        final String uId = res['userId']?.toString() ?? userIdController.text.trim();
-        final String bnk = res['bank']?.toString() ?? selectedBank;
-        final String name = res['name']?.toString() ?? 'Agent';
-        final String supervisor = res['supervisor']?.toString() ?? 'N/A';
-        final bool mustReset = res['mustChangePassword'] == true || passwordController.text.trim().toLowerCase() == 'rcds';
-        if (mustReset) {
-          if (!mounted) return;
-          _showFirstTimePasswordDialog(uId, bnk, name, supervisor, res);
-        } else {
-          await _proceedToDashboard(uId, bnk, name, supervisor, res);
-        }
-      } else {
-        setState(() => errorMsg = (res is Map ? res['message']?.toString() : null) ?? 'Invalid Credentials.');
-      }
-    } catch (e) {
-      setState(() => errorMsg = "Connection Error: ${e.toString()}");
-    } finally {
-      if (mounted) setState(() => isLoading = false);
-    }
-  }
-
-  Future<void> _proceedToDashboard(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('bank', bnk);
-    await prefs.setString('userId', uId);
-    await prefs.setString('agentName', name);
-    await prefs.setString('supervisor', supervisor);
-    await prefs.setString('loginResponse', jsonEncode(res));
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => DashboardScreen(
-        userId: uId,
-        bank: bnk,
-        agentName: name,
-        supervisorName: supervisor,
-        authData: res,
-      )),
-    );
-  }
-
-  void _showFirstTimePasswordDialog(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) {
-    final newPassController = TextEditingController();
-    final confirmPassController = TextEditingController();
-    String dialogError = '';
-    bool isResetting = false;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return PopScope(
-            canPop: false,
-            child: AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.security, color: Color(0xFF1E3A8A), size: 28),
-                  SizedBox(width: 8),
-                  Expanded(child: Text("Change Default Password", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-                ],
+          void main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            final prefs = await SharedPreferences.getInstance();
+            final String? savedUserId = prefs.getString('userId');
+            final String? savedBank = prefs.getString('bank');
+            final String? savedName = prefs.getString('agentName');
+            final String? savedSupervisor = prefs.getString('supervisor');
+            final String? savedDataJson = prefs.getString('loginResponse');
+            Map<String, dynamic> initialData = {};
+            if (savedDataJson != null && savedDataJson.isNotEmpty) {
+              try {
+                final decoded = jsonDecode(savedDataJson);
+                if (decoded is Map<String, dynamic>) initialData = decoded;
+              } catch (_) {}
+            }
+            runApp(MaterialApp(
+              debugShowCheckedModeBanner: false,
+              title: APP_TITLE,
+              theme: ThemeData(
+                useMaterial3: true,
+                colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A8A)),
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "You are currently using the default password ('rcds'). Please set a new secure password to proceed.",
-                    style: TextStyle(fontSize: 13, color: Colors.black87),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: newPassController,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: "New Password", border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: confirmPassController,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: "Confirm New Password", border: OutlineInputBorder()),
-                  ),
-                  if (dialogError.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Text(dialogError, style: const TextStyle(color: Colors.red, fontSize: 12)),
-                  ],
-                ],
-              ),
-              actions: [
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
-                    onPressed: isResetting ? null : () async {
-                      final newP = newPassController.text.trim();
-                      final confP = confirmPassController.text.trim();
-                      if (newP.isEmpty || confP.isEmpty) {
-                        setDialogState(() => dialogError = "Please fill both password fields.");
-                        return;
-                      }
-                      if (newP.toLowerCase() == 'rcds') {
-                        setDialogState(() => dialogError = "New password cannot be 'rcds'.");
-                        return;
-                      }
-                      if (newP.length < 4) {
-                        setDialogState(() => dialogError = "Password must be at least 4 characters long.");
-                        return;
-                      }
-                      if (newP != confP) {
-                        setDialogState(() => dialogError = "Passwords do not match.");
-                        return;
-                      }
-                      setDialogState(() { isResetting = true; dialogError = ''; });
-                      try {
-                        final changeRes = await callAppsScriptApi({
-                          "action": "changePassword",
-                          "bank": bnk,
-                          "userId": uId,
-                          "oldPassword": "rcds",
-                          "newPassword": newP,
-                        });
-                        final cData = jsonDecode(changeRes.body);
-                        if (cData is Map && cData['success'] == true) {
-                          if (!mounted) return;
-                          Navigator.of(ctx).pop();
-                          await _proceedToDashboard(uId, bnk, name, supervisor, res);
-                        } else {
-                          setDialogState(() => dialogError = cData['message']?.toString() ?? "Password update failed.");
+              home: (savedUserId != null && savedBank != null)
+                  ? DashboardScreen(
+                      userId: savedUserId,
+                      bank: savedBank,
+                      agentName: savedName ?? 'Agent',
+                      supervisorName: savedSupervisor ?? 'N/A',
+                      authData: initialData,
+                    )
+                  : const LoginScreen(),
+            ));
+          }
+
+          class LoginScreen extends StatefulWidget {
+            const LoginScreen({super.key});
+            @override
+            State<LoginScreen> createState() => _LoginScreenState();
+          }
+
+          class _LoginScreenState extends State<LoginScreen> {
+            String selectedBank = 'PNB';
+            List<String> banks = ['PNB', 'UCO', 'CBI', 'IDBI', 'IDFC', 'AGVB', 'IND', 'BOB'];
+            final userIdController = TextEditingController();
+            final passwordController = TextEditingController();
+            bool isLoading = false;
+            String errorMsg = '';
+
+            @override
+            void initState() {
+              super.initState();
+              _fetchAvailableBanks();
+            }
+
+            Future<void> _fetchAvailableBanks() async {
+              try {
+                final response = await callAppsScriptApi({"action": "getAvailableBanks"});
+                if (response.body.isNotEmpty) {
+                  final res = jsonDecode(response.body);
+                  if (res is Map && res['success'] == true && res['banks'] is List) {
+                    final List<String> fetched = List<String>.from(res['banks']);
+                    if (fetched.isNotEmpty) {
+                      setState(() {
+                        banks = fetched;
+                        if (!banks.contains(selectedBank)) {
+                          selectedBank = banks.first;
                         }
-                      } catch (e) {
-                        setDialogState(() => dialogError = "Connection Error: ${e.toString()}");
-                      } finally {
-                        setDialogState(() => isResetting = false);
-                      }
-                    },
-                    child: isResetting 
-                        ? const CircularProgressIndicator(color: Colors.white) 
-                        : const Text("Save New Password & Continue", style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Card(
-            elevation: 6,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: Padding(
-              padding: const EdgeInsets.all(28.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.account_balance, size: 56, color: Color(0xFF1E3A8A)),
-                  const SizedBox(height: 12),
-                  const Text(APP_TITLE, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                  const Text("One-Time Mobile Registration", style: TextStyle(fontSize: 12, color: Colors.grey)),
-                  const SizedBox(height: 24),
-                  DropdownButtonFormField<String>(
-                    value: selectedBank,
-                    decoration: const InputDecoration(labelText: "Select Bank", border: OutlineInputBorder()),
-                    items: banks.map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
-                    onChanged: (val) => setState(() => selectedBank = val!),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: userIdController,
-                    decoration: const InputDecoration(labelText: "User ID", border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: "Password", border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 20),
-                  if (errorMsg.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(errorMsg, style: const TextStyle(color: Colors.red, fontSize: 13), textAlign: TextAlign.center),
-                    ),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1E3A8A),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      onPressed: isLoading ? null : login,
-                      child: isLoading 
-                          ? const CircularProgressIndicator(color: Colors.white) 
-                          : const Text("Register & Save Device", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text("Version $APP_VERSION", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class DashboardScreen extends StatefulWidget {
-  final String userId;
-  final String bank;
-  final String agentName;
-  final String supervisorName;
-  final Map<String, dynamic> authData;
-
-  const DashboardScreen({
-    super.key,
-    required this.userId,
-    required this.bank,
-    required this.agentName,
-    required this.supervisorName,
-    required this.authData,
-  });
-
-  @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
-}
-
-class _DashboardScreenState extends State<DashboardScreen> {
-  int _currentIndex = 0;
-  final Map<String, TextEditingController> dynamicControllers = {};
-  bool isSubmitting = false;
-  bool hasFirstLogin = false;
-  late Map<String, dynamic> currentAuthData;
-
-  @override
-  void initState() {
-    super.initState();
-    currentAuthData = Map<String, dynamic>.from(widget.authData);
-    hasFirstLogin = currentAuthData['hasFirstLogin'] == true;
-    _initControllers();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkVersionUpdate(currentAuthData);
-    });
-  }
-
-  void _initControllers() {
-    final fields = currentAuthData['fields'];
-    if (fields is List) {
-      for (var f in fields) {
-        if (f is! Map) continue;
-        final String rateStr = (f['rate'] ?? '').toString().toUpperCase().trim();
-        if (rateStr == 'N/A' || rateStr == 'NA' || rateStr == 'NIL' || rateStr == '-') continue;
-        final key = (f['key'] ?? '').toString();
-        if (key.isNotEmpty && !dynamicControllers.containsKey(key)) {
-          dynamicControllers[key] = TextEditingController(text: '0');
-        }
-      }
-    }
-  }
-
-  void _checkVersionUpdate(Map<String, dynamic> data) {
-    final versionInfo = data['appVersionInfo'];
-    if (versionInfo is Map) {
-      final String latest = (versionInfo['latestVersion'] ?? APP_VERSION).toString();
-      final bool force = versionInfo['forceUpdate'] == true;
-      final String url = (versionInfo['apkUrl'] ?? '').toString();
-      final String notes = (versionInfo['updateNotes'] ?? '').toString();
-      if (latest != APP_VERSION && force && url.isNotEmpty) {
-        _showForceUpdateDialog(latest, url, notes);
-      }
-    }
-  }
-
-  void _showForceUpdateDialog(String latestVer, String downloadUrl, String notes) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              const Icon(Icons.system_update, color: Color(0xFF1E3A8A), size: 28),
-              const SizedBox(width: 8),
-              Expanded(child: Text("Update Available (v$latestVer)", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text("A new version of $APP_TITLE is required to continue.", style: const TextStyle(fontSize: 13, color: Colors.black87)),
-              if (notes.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text("What's new:\n• $notes", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              ],
-            ],
-          ),
-          actions: [
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.download),
-                label: const Text("Download Update Now", style: TextStyle(fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
-                onPressed: () async {
-                  final Uri uri = Uri.parse(downloadUrl);
-                  if (await canLaunchUrl(uri)) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      });
+                    }
                   }
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+                }
+              } catch (_) {}
+            }
 
-  Future<void> refreshAllData({bool showSnackBar = true}) async {
-    try {
-      final response = await callAppsScriptApi({
-        "action": "refreshData",
-        "userId": widget.userId,
-        "bank": widget.bank,
-      });
-      if (response.body.isEmpty) return;
-      final res = jsonDecode(response.body);
-      if (res is Map<String, dynamic> && res['success'] == true) {
-        setState(() {
-          currentAuthData['bankMessage'] = res['bankMessage'];
-          currentAuthData['fields'] = res['fields'];
-          currentAuthData['promotions'] = res['promotions'];
-          currentAuthData['targetReport'] = res['targetReport'];
-          currentAuthData['hasFirstLogin'] = res['hasFirstLogin'];
-          currentAuthData['appVersionInfo'] = res['appVersionInfo'];
-          hasFirstLogin = res['hasFirstLogin'] == true;
-        });
-        _initControllers();
-        _checkVersionUpdate(currentAuthData);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('loginResponse', jsonEncode(currentAuthData));
-        if (showSnackBar && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("✅ Data Refreshed!"), backgroundColor: Color(0xFF1E3A8A), duration: Duration(seconds: 1)),
-          );
-        }
-      }
-    } catch (_) {}
-  }
+            Future<void> login() async {
+              if (userIdController.text.isEmpty || passwordController.text.isEmpty) {
+                setState(() => errorMsg = "Please enter User ID and Password.");
+                return;
+              }
+              setState(() { isLoading = true; errorMsg = ''; });
+              try {
+                final response = await callAppsScriptApi({
+                  "action": "authenticate",
+                  "bank": selectedBank,
+                  "userId": userIdController.text.trim(),
+                  "password": passwordController.text.trim(),
+                });
+                if (response.body.isEmpty) {
+                  setState(() => errorMsg = "Server returned empty response.");
+                  return;
+                }
+                final res = jsonDecode(response.body);
+                if (res is Map<String, dynamic> && res['success'] == true) {
+                  final String uId = res['userId']?.toString() ?? userIdController.text.trim();
+                  final String bnk = res['bank']?.toString() ?? selectedBank;
+                  final String name = res['name']?.toString() ?? 'Agent';
+                  final String supervisor = res['supervisor']?.toString() ?? 'N/A';
+                  final bool mustReset = res['mustChangePassword'] == true || passwordController.text.trim().toLowerCase() == 'rcds';
+                  if (mustReset) {
+                    if (!mounted) return;
+                    _showFirstTimePasswordDialog(uId, bnk, name, supervisor, res);
+                  } else {
+                    await _proceedToDashboard(uId, bnk, name, supervisor, res);
+                  }
+                } else {
+                  setState(() => errorMsg = (res is Map ? res['message']?.toString() : null) ?? 'Invalid Credentials.');
+                }
+              } catch (e) {
+                setState(() => errorMsg = "Connection Error: ${e.toString()}");
+              } finally {
+                if (mounted) setState(() => isLoading = false);
+              }
+            }
 
-  Future<void> submitFirstLogin() async {
-    setState(() => isSubmitting = true);
-    try {
-      final response = await callAppsScriptApi({
-        "action": "submitFirstLogin",
-        "agentInfo": jsonEncode({
-          "userId": widget.userId,
-          "bank": widget.bank,
-          "name": widget.agentName,
-          "supervisor": widget.supervisorName,
-        }),
-      });
-      final res = jsonDecode(response.body);
-      if (res is Map && res['success'] == true) {
-        setState(() => hasFirstLogin = true);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("✅ Morning Attendance Marked Successfully!"), backgroundColor: Colors.green),
-        );
-        await refreshAllData(showSnackBar: false);
-      } else {
-        if (!mounted) return;
-        final msg = res is Map ? res['message']?.toString() : 'Failed to submit attendance';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
-      );
-    } finally {
-      if (mounted) setState(() => isSubmitting = false);
-    }
-  }
+            Future<void> _proceedToDashboard(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString('bank', bnk);
+              await prefs.setString('userId', uId);
+              await prefs.setString('agentName', name);
+              await prefs.setString('supervisor', supervisor);
+              await prefs.setString('loginResponse', jsonEncode(res));
+              if (!mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => DashboardScreen(
+                  userId: uId,
+                  bank: bnk,
+                  agentName: name,
+                  supervisorName: supervisor,
+                  authData: res,
+                )),
+              );
+            }
 
-  Future<void> submitEodReport() async {
-    if (!hasFirstLogin) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("🔒 Please submit 1st Login Attendance before submitting EOD Report."), backgroundColor: Colors.orange),
-      );
-      return;
-    }
-    setState(() => isSubmitting = true);
-    try {
-      final Map<String, String> formData = {};
-      dynamicControllers.forEach((key, controller) {
-        formData[key] = controller.text.isEmpty ? '0' : controller.text;
-      });
-      final response = await callAppsScriptApi({
-        "action": "submitLastLogin",
-        "agentInfo": jsonEncode({
-          "userId": widget.userId,
-          "bank": widget.bank,
-          "name": widget.agentName,
-          "supervisor": widget.supervisorName,
-        }),
-        "formData": jsonEncode(formData),
-      });
-      final res = jsonDecode(response.body);
-      if (res is Map && res['success'] == true) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("✅ EOD Business Report Submitted Successfully!"), backgroundColor: Colors.green),
-        );
-        dynamicControllers.forEach((_, controller) => controller.text = '0');
-        await refreshAllData(showSnackBar: false);
-      } else {
-        if (!mounted) return;
-        final msg = res is Map ? res['message']?.toString() : 'Submission failed';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
-      );
-    } finally {
-      if (mounted) setState(() => isSubmitting = false);
-    }
-  }
+            void _showFirstTimePasswordDialog(String uId, String bnk, String name, String supervisor, Map<String, dynamic> res) {
+              final newPassController = TextEditingController();
+              final confirmPassController = TextEditingController();
+              String dialogError = '';
+              bool isResetting = false;
 
-  void logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        title: Text("${widget.bank} - ${widget.agentName}"),
-        backgroundColor: const Color(0xFF1E3A8A),
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: () => refreshAllData(showSnackBar: true), tooltip: "Refresh Data"),
-          IconButton(icon: const Icon(Icons.logout), onPressed: logout, tooltip: "Logout / Reset Device"),
-        ],
-      ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          _buildHomeTab(),
-          _buildTargetsTab(),
-          _buildReportingTab(),
-        ],
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        selectedItemColor: const Color(0xFF1E3A8A),
-        unselectedItemColor: Colors.grey,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
-          BottomNavigationBarItem(icon: Icon(Icons.track_changes), label: "Targets"),
-          BottomNavigationBarItem(icon: Icon(Icons.assignment), label: "Reporting"),
-        ],
-      ),
-    );
-  }
-
-  // --- TAB 1: HOME SCREEN (PROMOTIONS ON TOP, THEN BANK MESSAGE) ---
-  Widget _buildHomeTab() {
-    final bankMessage = currentAuthData['bankMessage']?.toString();
-    List<dynamic> promosList = [];
-    final rawPromos = currentAuthData['promotions'];
-    if (rawPromos is List) promosList = rawPromos;
-
-    return RefreshIndicator(
-      onRefresh: refreshAllData,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Agent Profile Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E3A8A),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Colors.white24,
-                    child: Icon(Icons.person, color: Colors.white),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(widget.agentName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                        Text("ID: ${widget.userId} | Bank: ${widget.bank}", style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                        Text("Supervisor: ${widget.supervisorName}", style: const TextStyle(color: Colors.white60, fontSize: 12)),
-                        const SizedBox(height: 4),
-                        Text("App Version: v$APP_VERSION", style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 1. Notice Board & Campaign Banners
-            if (promosList.isNotEmpty) ...[
-              const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-              const SizedBox(height: 8),
-              ...promosList.map((p) {
-                if (p is! Map) return const SizedBox.shrink();
-                final title = (p['title'] ?? 'Notice Board').toString();
-                final message = (p['message'] ?? '').toString();
-                final imageUrl = (p['imageUrl'] ?? '').toString();
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (ctx) => StatefulBuilder(
+                  builder: (context, setDialogState) {
+                    return PopScope(
+                      canPop: false,
+                      child: AlertDialog(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        title: const Row(
                           children: [
-                            const Icon(Icons.campaign, color: Color(0xFFD97706)),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF92400E)))),
+                            Icon(Icons.security, color: Color(0xFF1E3A8A), size: 28),
+                            SizedBox(width: 8),
+                            Expanded(child: Text("Change Default Password", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
                           ],
                         ),
-                        if (imageUrl.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              imageUrl,
-                              height: 160,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "You are currently using the default password ('rcds'). Please set a new secure password to proceed.",
+                              style: TextStyle(fontSize: 13, color: Colors.black87),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: newPassController,
+                              obscureText: true,
+                              decoration: const InputDecoration(labelText: "New Password", border: OutlineInputBorder()),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: confirmPassController,
+                              obscureText: true,
+                              decoration: const InputDecoration(labelText: "Confirm New Password", border: OutlineInputBorder()),
+                            ),
+                            if (dialogError.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(dialogError, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                        actions: [
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
+                              onPressed: isResetting ? null : () async {
+                                final newP = newPassController.text.trim();
+                                final confP = confirmPassController.text.trim();
+                                if (newP.isEmpty || confP.isEmpty) {
+                                  setDialogState(() => dialogError = "Please fill both password fields.");
+                                  return;
+                                }
+                                if (newP.toLowerCase() == 'rcds') {
+                                  setDialogState(() => dialogError = "New password cannot be 'rcds'.");
+                                  return;
+                                }
+                                if (newP.length < 4) {
+                                  setDialogState(() => dialogError = "Password must be at least 4 characters long.");
+                                  return;
+                                }
+                                if (newP != confP) {
+                                  setDialogState(() => dialogError = "Passwords do not match.");
+                                  return;
+                                }
+                                setDialogState(() { isResetting = true; dialogError = ''; });
+                                try {
+                                  final changeRes = await callAppsScriptApi({
+                                    "action": "changePassword",
+                                    "bank": bnk,
+                                    "userId": uId,
+                                    "oldPassword": "rcds",
+                                    "newPassword": newP,
+                                  });
+                                  final cData = jsonDecode(changeRes.body);
+                                  if (cData is Map && cData['success'] == true) {
+                                    if (!mounted) return;
+                                    Navigator.of(ctx).pop();
+                                    await _proceedToDashboard(uId, bnk, name, supervisor, res);
+                                  } else {
+                                    setDialogState(() => dialogError = cData['message']?.toString() ?? "Password update failed.");
+                                  }
+                                } catch (e) {
+                                  setDialogState(() => dialogError = "Connection Error: ${e.toString()}");
+                                } finally {
+                                  setDialogState(() => isResetting = false);
+                                }
+                              },
+                              child: isResetting 
+                                  ? const CircularProgressIndicator(color: Colors.white) 
+                                  : const Text("Save New Password & Continue", style: TextStyle(fontWeight: FontWeight.bold)),
                             ),
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        Text(message, style: const TextStyle(fontSize: 13, color: Color(0xFF374151))),
-                      ],
+                      ),
+                    );
+                  },
+                ),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                backgroundColor: const Color(0xFFF1F5F9),
+                body: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Card(
+                      elevation: 6,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(28.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.account_balance, size: 56, color: Color(0xFF1E3A8A)),
+                            const SizedBox(height: 12),
+                            const Text(APP_TITLE, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                            const Text("One-Time Mobile Registration", style: TextStyle(fontSize: 12, color: Colors.grey)),
+                            const SizedBox(height: 24),
+                            DropdownButtonFormField<String>(
+                              value: selectedBank,
+                              decoration: const InputDecoration(labelText: "Select Bank", border: OutlineInputBorder()),
+                              items: banks.map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
+                              onChanged: (val) => setState(() => selectedBank = val!),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: userIdController,
+                              decoration: const InputDecoration(labelText: "User ID", border: OutlineInputBorder()),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: passwordController,
+                              obscureText: true,
+                              decoration: const InputDecoration(labelText: "Password", border: OutlineInputBorder()),
+                            ),
+                            const SizedBox(height: 20),
+                            if (errorMsg.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Text(errorMsg, style: const TextStyle(color: Colors.red, fontSize: 13), textAlign: TextAlign.center),
+                              ),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1E3A8A),
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                onPressed: isLoading ? null : login,
+                                child: isLoading 
+                                    ? const CircularProgressIndicator(color: Colors.white) 
+                                    : const Text("Register & Save Device", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text("Version $APP_VERSION", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                );
-              }),
-              const SizedBox(height: 16),
-            ],
+                ),
+              );
+            }
+          }
 
-            // 2. Bank Directives Card
-            if (bankMessage != null && bankMessage.isNotEmpty) ...[
-              Card(
-                color: const Color(0xFFEFF6FF),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
-                child: Padding(
+          class DashboardScreen extends StatefulWidget {
+            final String userId;
+            final String bank;
+            final String agentName;
+            final String supervisorName;
+            final Map<String, dynamic> authData;
+
+            const DashboardScreen({
+              super.key,
+              required this.userId,
+              required this.bank,
+              required this.agentName,
+              required this.supervisorName,
+              required this.authData,
+            });
+
+            @override
+            State<DashboardScreen> createState() => _DashboardScreenState();
+          }
+
+          class _DashboardScreenState extends State<DashboardScreen> {
+            int _currentIndex = 0;
+            final Map<String, TextEditingController> dynamicControllers = {};
+            bool isSubmitting = false;
+            bool hasFirstLogin = false;
+            late Map<String, dynamic> currentAuthData;
+
+            @override
+            void initState() {
+              super.initState();
+              currentAuthData = Map<String, dynamic>.from(widget.authData);
+              hasFirstLogin = currentAuthData['hasFirstLogin'] == true;
+              _initControllers();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _checkVersionUpdate(currentAuthData);
+              });
+            }
+
+            void _initControllers() {
+              final fields = currentAuthData['fields'];
+              if (fields is List) {
+                for (var f in fields) {
+                  if (f is! Map) continue;
+                  final String rateStr = (f['rate'] ?? '').toString().toUpperCase().trim();
+                  if (rateStr == 'N/A' || rateStr == 'NA' || rateStr == 'NIL' || rateStr == '-') continue;
+                  final key = (f['key'] ?? '').toString();
+                  if (key.isNotEmpty && !dynamicControllers.containsKey(key)) {
+                    dynamicControllers[key] = TextEditingController(text: '0');
+                  }
+                }
+              }
+            }
+
+            void _checkVersionUpdate(Map<String, dynamic> data) {
+              final versionInfo = data['appVersionInfo'];
+              if (versionInfo is Map) {
+                final String latest = (versionInfo['latestVersion'] ?? APP_VERSION).toString();
+                final bool force = versionInfo['forceUpdate'] == true;
+                final String url = (versionInfo['apkUrl'] ?? '').toString();
+                final String notes = (versionInfo['updateNotes'] ?? '').toString();
+                if (latest != APP_VERSION && force && url.isNotEmpty) {
+                  _showForceUpdateDialog(latest, url, notes);
+                }
+              }
+            }
+
+            void _showForceUpdateDialog(String latestVer, String downloadUrl, String notes) {
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (ctx) => PopScope(
+                  canPop: false,
+                  child: AlertDialog(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    title: Row(
+                      children: [
+                        const Icon(Icons.system_update, color: Color(0xFF1E3A8A), size: 28),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text("Update Available (v$latestVer)", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                      ],
+                    ),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("A new version of $APP_TITLE is required to continue.", style: const TextStyle(fontSize: 13, color: Colors.black87)),
+                        if (notes.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text("What's new:\n• $notes", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        ],
+                      ],
+                    ),
+                    actions: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.download),
+                          label: const Text("Download Update Now", style: TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
+                          onPressed: () async {
+                            final Uri uri = Uri.parse(downloadUrl);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Future<void> refreshAllData({bool showSnackBar = true}) async {
+              try {
+                final response = await callAppsScriptApi({
+                  "action": "refreshData",
+                  "userId": widget.userId,
+                  "bank": widget.bank,
+                });
+                if (response.body.isEmpty) return;
+                final res = jsonDecode(response.body);
+                if (res is Map<String, dynamic> && res['success'] == true) {
+                  setState(() {
+                    currentAuthData['bankMessage'] = res['bankMessage'];
+                    currentAuthData['fields'] = res['fields'];
+                    currentAuthData['promotions'] = res['promotions'];
+                    currentAuthData['targetReport'] = res['targetReport'];
+                    currentAuthData['hasFirstLogin'] = res['hasFirstLogin'];
+                    currentAuthData['appVersionInfo'] = res['appVersionInfo'];
+                    hasFirstLogin = res['hasFirstLogin'] == true;
+                  });
+                  _initControllers();
+                  _checkVersionUpdate(currentAuthData);
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setString('loginResponse', jsonEncode(currentAuthData));
+                  if (showSnackBar && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("✅ Data Refreshed!"), backgroundColor: Color(0xFF1E3A8A), duration: Duration(seconds: 1)),
+                    );
+                  }
+                }
+              } catch (_) {}
+            }
+
+            Future<void> submitFirstLogin() async {
+              setState(() => isSubmitting = true);
+              try {
+                final response = await callAppsScriptApi({
+                  "action": "submitFirstLogin",
+                  "agentInfo": jsonEncode({
+                    "userId": widget.userId,
+                    "bank": widget.bank,
+                    "name": widget.agentName,
+                    "supervisor": widget.supervisorName,
+                  }),
+                });
+                final res = jsonDecode(response.body);
+                if (res is Map && res['success'] == true) {
+                  setState(() => hasFirstLogin = true);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("✅ Morning Attendance Marked Successfully!"), backgroundColor: Colors.green),
+                  );
+                  await refreshAllData(showSnackBar: false);
+                } else {
+                  if (!mounted) return;
+                  final msg = res is Map ? res['message']?.toString() : 'Failed to submit attendance';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
+                  );
+                }
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
+                );
+              } finally {
+                if (mounted) setState(() => isSubmitting = false);
+              }
+            }
+
+            Future<void> submitEodReport() async {
+              if (!hasFirstLogin) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("🔒 Please submit 1st Login Attendance before submitting EOD Report."), backgroundColor: Colors.orange),
+                );
+                return;
+              }
+              setState(() => isSubmitting = true);
+              try {
+                final Map<String, String> formData = {};
+                dynamicControllers.forEach((key, controller) {
+                  formData[key] = controller.text.isEmpty ? '0' : controller.text;
+                });
+                final response = await callAppsScriptApi({
+                  "action": "submitLastLogin",
+                  "agentInfo": jsonEncode({
+                    "userId": widget.userId,
+                    "bank": widget.bank,
+                    "name": widget.agentName,
+                    "supervisor": widget.supervisorName,
+                  }),
+                  "formData": jsonEncode(formData),
+                });
+                final res = jsonDecode(response.body);
+                if (res is Map && res['success'] == true) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("✅ EOD Business Report Submitted Successfully!"), backgroundColor: Colors.green),
+                  );
+                  dynamicControllers.forEach((_, controller) => controller.text = '0');
+                  await refreshAllData(showSnackBar: false);
+                } else {
+                  if (!mounted) return;
+                  final msg = res is Map ? res['message']?.toString() : 'Submission failed';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Error: $msg"), backgroundColor: Colors.red),
+                  );
+                }
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text("Submission Error: ${e.toString()}"), backgroundColor: Colors.orange),
+                );
+              } finally {
+                if (mounted) setState(() => isSubmitting = false);
+              }
+            }
+
+            void logout() async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.clear();
+              if (!mounted) return;
+              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                backgroundColor: const Color(0xFFF8FAFC),
+                appBar: AppBar(
+                  title: Text("${widget.bank} - ${widget.agentName}"),
+                  backgroundColor: const Color(0xFF1E3A8A),
+                  foregroundColor: Colors.white,
+                  actions: [
+                    IconButton(icon: const Icon(Icons.refresh), onPressed: () => refreshAllData(showSnackBar: true), tooltip: "Refresh Data"),
+                    IconButton(icon: const Icon(Icons.logout), onPressed: logout, tooltip: "Logout / Reset Device"),
+                  ],
+                ),
+                body: IndexedStack(
+                  index: _currentIndex,
+                  children: [
+                    _buildHomeTab(),
+                    _buildTargetsTab(),
+                    _buildReportingTab(),
+                  ],
+                ),
+                bottomNavigationBar: BottomNavigationBar(
+                  currentIndex: _currentIndex,
+                  selectedItemColor: const Color(0xFF1E3A8A),
+                  unselectedItemColor: Colors.grey,
+                  onTap: (index) => setState(() => _currentIndex = index),
+                  items: const [
+                    BottomNavigationBarItem(icon: Icon(Icons.home), label: "Home"),
+                    BottomNavigationBarItem(icon: Icon(Icons.track_changes), label: "Targets"),
+                    BottomNavigationBarItem(icon: Icon(Icons.assignment), label: "Reporting"),
+                  ],
+                ),
+              );
+            }
+
+            // --- TAB 1: HOME SCREEN (PROMOTIONS ON TOP, THEN BANK MESSAGE) ---
+            Widget _buildHomeTab() {
+              final bankMessage = currentAuthData['bankMessage']?.toString();
+              List<dynamic> promosList = [];
+              final rawPromos = currentAuthData['promotions'];
+              if (rawPromos is List) promosList = rawPromos;
+
+              return RefreshIndicator(
+                onRefresh: refreshAllData,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.volume_up, color: Color(0xFF1D4ED8)),
-                          const SizedBox(width: 8),
-                          Text("${widget.bank} Operational Directive", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
-                        ],
+                      // Agent Profile Card
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E3A8A),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const CircleAvatar(
+                              backgroundColor: Colors.white24,
+                              child: Icon(Icons.person, color: Colors.white),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(widget.agentName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                                  Text("ID: ${widget.userId} | Bank: ${widget.bank}", style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                  Text("Supervisor: ${widget.supervisorName}", style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                                  const SizedBox(height: 4),
+                                  Text("App Version: v$APP_VERSION", style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(bankMessage, style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B))),
+                      const SizedBox(height: 16),
+
+                      // 1. Notice Board & Campaign Banners
+                      if (promosList.isNotEmpty) ...[
+                        const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                        const SizedBox(height: 8),
+                        ...promosList.map((p) {
+                          if (p is! Map) return const SizedBox.shrink();
+                          final title = (p['title'] ?? 'Notice Board').toString();
+                          final message = (p['message'] ?? '').toString();
+                          final imageUrl = (p['imageUrl'] ?? '').toString();
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.campaign, color: Color(0xFFD97706)),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF92400E)))),
+                                    ],
+                                  ),
+                                  if (imageUrl.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.network(
+                                        imageUrl,
+                                        height: 160,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  Text(message, style: const TextStyle(fontSize: 13, color: Color(0xFF374151))),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // 2. Bank Directives Card
+                      if (bankMessage != null && bankMessage.isNotEmpty) ...[
+                        Card(
+                          color: const Color(0xFFEFF6FF),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.volume_up, color: Color(0xFF1D4ED8)),
+                                    const SizedBox(width: 8),
+                                    Text("${widget.bank} Operational Directive", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(bankMessage, style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+              );
+            }
 
-  // --- TAB 2: TARGETS SCREEN ---
-  Widget _buildTargetsTab() {
-    Map<String, dynamic>? targetReport;
-    final rawTarget = currentAuthData['targetReport'];
-    if (rawTarget is Map) targetReport = Map<String, dynamic>.from(rawTarget as Map);
+            // --- TAB 2: TARGETS SCREEN ---
+            Widget _buildTargetsTab() {
+              Map<String, dynamic>? targetReport;
+              final rawTarget = currentAuthData['targetReport'];
+              if (rawTarget is Map) targetReport = Map<String, dynamic>.from(rawTarget as Map);
 
-    return RefreshIndicator(
-      onRefresh: refreshAllData,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Monthly Target vs. Achievement", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-            const SizedBox(height: 4),
-            const Text("Comparison between Agent Self-Reports and Official Bank MIS", style: TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 16),
-            if (targetReport != null && targetReport['targets'] != null)
-              _buildTargetCards(targetReport)
-            else
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 40.0),
-                child: Center(child: Text("No target metrics found for this month.", style: TextStyle(color: Colors.grey))),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- TAB 3: REPORTING SCREEN ---
-  Widget _buildReportingTab() {
-    List<dynamic> fields = [];
-    final rawFields = currentAuthData['fields'];
-    if (rawFields is List) fields = rawFields;
-
-    return RefreshIndicator(
-      onRefresh: refreshAllData,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1st Login Morning Attendance Card
-            const Text("Morning 1st Login Attendance", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-            const SizedBox(height: 8),
-            if (hasFirstLogin)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF10B981)),
+              return RefreshIndicator(
+                onRefresh: refreshAllData,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text("Monthly Target vs. Achievement", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                      const SizedBox(height: 4),
+                      const Text("Comparison between Agent Self-Reports and Official Bank MIS", style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      const SizedBox(height: 16),
+                      if (targetReport != null && targetReport['targets'] != null)
+                        _buildTargetCards(targetReport)
+                      else
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 40.0),
+                          child: Center(child: Text("No target metrics found for this month.", style: TextStyle(color: Colors.grey))),
+                        ),
+                    ],
+                  ),
                 ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        "✅ Morning Attendance Marked Today\nAllowed only once per day.",
-                        style: TextStyle(color: Color(0xFF065F46), fontWeight: FontWeight.bold, fontSize: 13),
+              );
+            }
+
+            // --- TAB 3: REPORTING SCREEN ---
+            Widget _buildReportingTab() {
+              List<dynamic> fields = [];
+              final rawFields = currentAuthData['fields'];
+              if (rawFields is List) fields = rawFields;
+
+              return RefreshIndicator(
+                onRefresh: refreshAllData,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 1st Login Morning Attendance Card
+                      const Text("Morning 1st Login Attendance", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                      const SizedBox(height: 8),
+                      if (hasFirstLogin)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF10B981)),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
+                              SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  "✅ Morning Attendance Marked Today\nAllowed only once per day.",
+                                  style: TextStyle(color: Color(0xFF065F46), fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.wb_sunny, color: Colors.amber),
+                            label: const Text("Submit Morning Attendance (1-Tap)", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
+                            onPressed: isSubmitting ? null : submitFirstLogin,
+                          ),
+                        ),
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 16),
+
+                      // Evening EOD Business Report
+                      Text("${widget.bank} Evening EOD Business Report", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                      const SizedBox(height: 12),
+                      if (!hasFirstLogin) ...[
+                        Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFF59E0B)),
+                          ),
+                          child: const Column(
+                            children: [
+                              Icon(Icons.lock, color: Color(0xFFD97706), size: 40),
+                              SizedBox(height: 8),
+                              Text("EOD Report is Locked", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
+                              SizedBox(height: 4),
+                              Text(
+                                "Please complete your Morning 1st Login Attendance first to unlock evening business reporting.",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        ..._buildDynamicFormFields(fields),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.send),
+                            label: const Text("Submit EOD Business Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
+                            onPressed: isSubmitting ? null : submitEodReport,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget _buildTargetCards(Map<String, dynamic> targetReport) {
+              final targets = targetReport['targets'] is Map ? Map<String, dynamic>.from(targetReport['targets'] as Map) : <String, dynamic>{};
+              final mis = targetReport['mis'] is Map ? Map<String, dynamic>.from(targetReport['mis'] as Map) : <String, dynamic>{};
+              final totals = targetReport['totals'] is Map ? Map<String, dynamic>.from(targetReport['totals'] as Map) : <String, dynamic>{};
+              final products = [
+                {'key': 'apy', 'label': 'APY'},
+                {'key': 'pmjjby', 'label': 'PMJJBY'},
+                {'key': 'pmsby', 'label': 'PMSBY'},
+                {'key': 'creditCard', 'label': 'Credit Card'},
+                {'key': 'hospicash', 'label': 'Hospicash'},
+                {'key': 'aiSkill', 'label': 'AI Skill'},
+              ];
+
+              List<Widget> cards = [];
+              int seq = 1;
+              for (var item in products) {
+                final key = item['key']!;
+                final targetVal = num.tryParse(targets[key]?.toString() ?? '0') ?? 0;
+                if (targetVal <= 0) continue;
+
+                final agentVal = num.tryParse(totals[key]?.toString() ?? '0') ?? 0;
+                final misVal = num.tryParse(mis[key]?.toString() ?? '0') ?? 0;
+                final double agentPct = (agentVal / targetVal).clamp(0.0, 1.0).toDouble();
+                final double misPct = (misVal / targetVal).clamp(0.0, 1.0).toDouble();
+
+                cards.add(
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("$seq. ${item['label']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              Text("Target: $targetVal", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.grey)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Agent Report: $agentVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
+                              Text("${(agentPct * 100).round()}% ${agentVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(value: agentPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF3182CE), minHeight: 8),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text("Official MIS: $misVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF276749), fontWeight: FontWeight.bold)),
+                              Text("${(misPct * 100).round()}% ${misVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          LinearProgressIndicator(value: misPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF38A169), minHeight: 8),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              )
-            else
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.wb_sunny, color: Colors.amber),
-                  label: const Text("Submit Morning Attendance (1-Tap)", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
-                  onPressed: isSubmitting ? null : submitFirstLogin,
-                ),
-              ),
-            const SizedBox(height: 24),
-            const Divider(),
-            const SizedBox(height: 16),
-
-            // Evening EOD Business Report
-            Text("${widget.bank} Evening EOD Business Report", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-            const SizedBox(height: 12),
-            if (!hasFirstLogin) ...[
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFF59E0B)),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(Icons.lock, color: Color(0xFFD97706), size: 40),
-                    SizedBox(height: 8),
-                    Text("EOD Report is Locked", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
-                    SizedBox(height: 4),
-                    Text(
-                      "Please complete your Morning 1st Login Attendance first to unlock evening business reporting.",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Color(0xFF78350F)),
-                    ),
-                  ],
-                ),
-              ),
-            ] else ...[
-              ..._buildDynamicFormFields(fields),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.send),
-                  label: const Text("Submit EOD Business Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A), foregroundColor: Colors.white),
-                  onPressed: isSubmitting ? null : submitEodReport,
-                ),
-              ),
-            ],
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTargetCards(Map<String, dynamic> targetReport) {
-    final targets = targetReport['targets'] is Map ? Map<String, dynamic>.from(targetReport['targets'] as Map) : <String, dynamic>{};
-    final mis = targetReport['mis'] is Map ? Map<String, dynamic>.from(targetReport['mis'] as Map) : <String, dynamic>{};
-    final totals = targetReport['totals'] is Map ? Map<String, dynamic>.from(targetReport['totals'] as Map) : <String, dynamic>{};
-    final products = [
-      {'key': 'apy', 'label': 'APY'},
-      {'key': 'pmjjby', 'label': 'PMJJBY'},
-      {'key': 'pmsby', 'label': 'PMSBY'},
-      {'key': 'creditCard', 'label': 'Credit Card'},
-      {'key': 'hospicash', 'label': 'Hospicash'},
-      {'key': 'aiSkill', 'label': 'AI Skill'},
-    ];
-
-    List<Widget> cards = [];
-    int seq = 1;
-    for (var item in products) {
-      final key = item['key']!;
-      final targetVal = num.tryParse(targets[key]?.toString() ?? '0') ?? 0;
-      if (targetVal <= 0) continue;
-
-      final agentVal = num.tryParse(totals[key]?.toString() ?? '0') ?? 0;
-      final misVal = num.tryParse(mis[key]?.toString() ?? '0') ?? 0;
-      final double agentPct = (agentVal / targetVal).clamp(0.0, 1.0).toDouble();
-      final double misPct = (misVal / targetVal).clamp(0.0, 1.0).toDouble();
-
-      cards.add(
-        Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(14.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text("$seq. ${item['label']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    Text("Target: $targetVal", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.grey)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text("Agent Report: $agentVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
-                    Text("${(agentPct * 100).round()}% ${agentVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                LinearProgressIndicator(value: agentPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF3182CE), minHeight: 8),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text("Official MIS: $misVal / $targetVal", style: const TextStyle(fontSize: 11, color: Color(0xFF276749), fontWeight: FontWeight.bold)),
-                    Text("${(misPct * 100).round()}% ${misVal >= targetVal ? '🎯' : ''}", style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                LinearProgressIndicator(value: misPct, backgroundColor: const Color(0xFFEDF2F7), color: const Color(0xFF38A169), minHeight: 8),
-              ],
-            ),
-          ),
-        ),
-      );
-      seq++;
-    }
-    return Column(children: cards);
-  }
-
-  // --- 2-LINE FIELD LAYOUT FOR AGENT MOBILE EOD REPORTING ---
-  List<Widget> _buildDynamicFormFields(List<dynamic> fields) {
-    List<Widget> widgets = [];
-    for (var f in fields) {
-      if (f is! Map) continue;
-      final String rateStr = (f['rate'] ?? '').toString().trim();
-      final String rateUpper = rateStr.toUpperCase();
-      if (rateUpper == 'N/A' || rateUpper == 'NA' || rateUpper == 'NIL' || rateUpper == '-') continue;
-      final key = (f['key'] ?? '').toString();
-      if (key.isEmpty) continue;
-      final label = (f['label'] ?? key).toString();
-      final controller = dynamicControllers[key];
-      if (controller == null) continue;
-
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Line 1: Field Title
-              Text(
-                label,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Color(0xFF1E3A8A),
-                ),
-              ),
-              const SizedBox(height: 4),
-
-              // Line 2: Commission Badge / Details
-              if (rateStr.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEBF8FF),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
                   ),
-                  child: Text(
-                    "Comm: $rateStr",
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF2B6CB0),
-                      fontWeight: FontWeight.bold,
+                );
+                seq++;
+              }
+              return Column(children: cards);
+            }
+
+            // --- 2-LINE FIELD LAYOUT FOR AGENT MOBILE EOD REPORTING ---
+            List<Widget> _buildDynamicFormFields(List<dynamic> fields) {
+              List<Widget> widgets = [];
+              for (var f in fields) {
+                if (f is! Map) continue;
+                final String rateStr = (f['rate'] ?? '').toString().trim();
+                final String rateUpper = rateStr.toUpperCase();
+                if (rateUpper == 'N/A' || rateUpper == 'NA' || rateUpper == 'NIL' || rateUpper == '-') continue;
+                final key = (f['key'] ?? '').toString();
+                if (key.isEmpty) continue;
+                final label = (f['label'] ?? key).toString();
+                final controller = dynamicControllers[key];
+                if (controller == null) continue;
+
+                widgets.add(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Line 1: Field Title
+                        Text(
+                          label,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: Color(0xFF1E3A8A),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+
+                        // Line 2: Commission Badge / Details
+                        if (rateStr.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEBF8FF),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFBFDBFE)),
+                            ),
+                            child: Text(
+                              "Comm: $rateStr",
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF2B6CB0),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+
+                        // Line 3: Input Box
+                        TextField(
+                          controller: controller,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              const SizedBox(height: 8),
-
-              // Line 3: Input Box
-              TextField(
-                controller: controller,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return widgets;
-  }
-}
-EOF
+                );
+              }
+              return widgets;
+            }
+          }
+          EOF
 
           # 5. Compile Release APK
           flutter build apk --release --no-tree-shake-icons
