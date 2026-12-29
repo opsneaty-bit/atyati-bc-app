@@ -36,7 +36,7 @@ jobs:
           # 3. Add required libraries
           flutter pub add http shared_preferences url_launcher
 
-          # 4. Write App Code with 2-Line EOD Reporting Layout
+          # 4. Write App Code with Banner Image, Bank Message & Full MTD MIS Report on Home Page
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -638,12 +638,20 @@ jobs:
               );
             }
 
-            // --- TAB 1: HOME SCREEN (PROMOTIONS ON TOP, THEN BANK MESSAGE) ---
+            // --- TAB 1: HOME SCREEN (PROFILE, BANNER IMAGE, BANK MESSAGE, FULL MTD MIS REPORT) ---
             Widget _buildHomeTab() {
               final bankMessage = currentAuthData['bankMessage']?.toString();
               List<dynamic> promosList = [];
               final rawPromos = currentAuthData['promotions'];
               if (rawPromos is List) promosList = rawPromos;
+
+              Map<String, dynamic> targetReport = {};
+              if (currentAuthData['targetReport'] is Map) {
+                targetReport = Map<String, dynamic>.from(currentAuthData['targetReport'] as Map);
+              }
+              final mis = targetReport['mis'] is Map
+                  ? Map<String, dynamic>.from(targetReport['mis'] as Map)
+                  : <String, dynamic>{};
 
               return RefreshIndicator(
                 onRefresh: refreshAllData,
@@ -653,7 +661,7 @@ jobs:
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Agent Profile Card
+                      // 1. Agent Profile Card
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -684,58 +692,36 @@ jobs:
                       ),
                       const SizedBox(height: 16),
 
-                      // 1. Notice Board & Campaign Banners
+                      // 2. Banner/Notice Image ONLY (No Extra Heading, No Text Message)
                       if (promosList.isNotEmpty) ...[
-                        const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                        const SizedBox(height: 8),
                         ...promosList.map((p) {
                           if (p is! Map) return const SizedBox.shrink();
-                          final title = (p['title'] ?? 'Notice Board').toString();
-                          final message = (p['message'] ?? '').toString();
-                          final imageUrl = (p['imageUrl'] ?? '').toString();
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.campaign, color: Color(0xFFD97706)),
-                                      const SizedBox(width: 8),
-                                      Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF92400E)))),
-                                    ],
-                                  ),
-                                  if (imageUrl.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Image.network(
-                                        imageUrl,
-                                        height: 160,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                                      ),
-                                    ),
-                                  ],
-                                  const SizedBox(height: 8),
-                                  Text(message, style: const TextStyle(fontSize: 13, color: Color(0xFF374151))),
-                                ],
+                          final imageUrl = (p['imageUrl'] ?? '').toString().trim();
+                          if (imageUrl.isEmpty) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12.0),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.network(
+                                imageUrl,
+                                width: double.infinity,
+                                fit: BoxFit.fitWidth,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                               ),
                             ),
                           );
                         }),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 4),
                       ],
 
-                      // 2. Bank Directives Card
+                      // 3. Bank Operational Directive Card
                       if (bankMessage != null && bankMessage.isNotEmpty) ...[
                         Card(
                           color: const Color(0xFFEFF6FF),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF3B82F6))),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: const BorderSide(color: Color(0xFF3B82F6)),
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.all(16.0),
                             child: Column(
@@ -754,9 +740,101 @@ jobs:
                             ),
                           ),
                         ),
+                        const SizedBox(height: 16),
                       ],
+
+                      // 4. Full MTD MIS Report Card
+                      _buildMisReportCard(mis),
+                      const SizedBox(height: 16),
                     ],
                   ),
+                ),
+              );
+            }
+
+            Widget _buildMisReportCard(Map<String, dynamic> mis) {
+              final String status = (mis['status'] ?? 'INACTIVE').toString().toUpperCase();
+              final bool isActive = status == 'ACTIVE';
+              final int acOpen = num.tryParse(mis['acOpen']?.toString() ?? '0')?.toInt() ?? 0;
+              final int fundedAc = num.tryParse(mis['fundedAc']?.toString() ?? '0')?.toInt() ?? 0;
+              final int nonFundedAc = num.tryParse(mis['nonFundedAc']?.toString() ?? '0')?.toInt() ?? 0;
+              final int txnCount = num.tryParse(mis['txnCount']?.toString() ?? '0')?.toInt() ?? 0;
+              final num txnAmount = num.tryParse(mis['txnAmount']?.toString() ?? '0') ?? 0;
+              final int apy = num.tryParse(mis['apy']?.toString() ?? '0')?.toInt() ?? 0;
+              final int pmjjby = num.tryParse(mis['pmjjby']?.toString() ?? '0')?.toInt() ?? 0;
+              final int pmsby = num.tryParse(mis['pmsby']?.toString() ?? '0')?.toInt() ?? 0;
+              final int passbookCount = num.tryParse(mis['passbookCount']?.toString() ?? '0')?.toInt() ?? 0;
+              final int cardTxnNos = num.tryParse(mis['cardTxnNos']?.toString() ?? '0')?.toInt() ?? 0;
+              final int loginDays = num.tryParse(mis['loginDays']?.toString() ?? '0')?.toInt() ?? 0;
+              final String lastUpdated = (mis['lastUpdated'] ?? 'N/A').toString();
+
+              return Card(
+                elevation: 2,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.account_balance, color: Color(0xFF1E3A8A)),
+                              SizedBox(width: 8),
+                              Text("Official Bank MIS Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isActive ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              status,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isActive ? const Color(0xFF15803D) : const Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      _buildMisRow("Accounts Opened", "$acOpen (Funded: $fundedAc, Non-Funded: $nonFundedAc)"),
+                      _buildMisRow("Txn Count / Volume", "$txnCount txns | ₹$txnAmount"),
+                      _buildMisRow("APY Enrollments", "$apy"),
+                      _buildMisRow("PMJJBY / PMSBY", "$pmjjby / $pmsby"),
+                      _buildMisRow("Passbook Updates", "$passbookCount"),
+                      _buildMisRow("Card Transactions", "$cardTxnNos"),
+                      _buildMisRow("Active Login Days", "$loginDays days"),
+                      _buildMisRow("Last MIS Update", lastUpdated, isLast: true),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget _buildMisRow(String label, String value, {bool isLast = false}) {
+              return Padding(
+                padding: EdgeInsets.only(bottom: isLast ? 0 : 8.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                      ),
+                    ),
+                  ],
                 ),
               );
             }
