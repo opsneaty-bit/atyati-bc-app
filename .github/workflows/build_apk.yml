@@ -27,8 +27,8 @@ jobs:
       - name: Create App & Build APK
         run: |
           # 1. Create clean Flutter project shell with updated app name
-          flutter create AtyatiNE_BC --org=com.atyati.bcportal
-          cd AtyatiNE_BC
+          flutter create BCAtyatiNE --org=com.atyati.bcportal
+          cd BCAtyatiNE
 
           # 2. Add Android Internet Permission
           sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
@@ -1160,4 +1160,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ATYATI_NE_BC_REPORTING_v1.4
-          path: AtyatiNE_BC/build/app/outputs/flutter-apk/app-release.ap
+          path: BCAtyatiNE/build/app/outputs/flutter-apk/app-release.ap
