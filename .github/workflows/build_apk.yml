@@ -39,16 +39,15 @@ jobs:
 
           # 4. Configure Launcher Icon (#F87217 Background)
           mkdir -p assets/icon
-          # Ensure your app_icon.png image is placed into assets/icon/app_icon.png
           cat << 'EOF' >> pubspec.yaml
 
-flutter_launcher_icons:
-  android: "ic_launcher"
-  ios: false
-  image_path: "assets/icon/app_icon.png"
-  adaptive_icon_background: "#F87217"
-  adaptive_icon_foreground: "assets/icon/app_icon.png"
-EOF
+          flutter_launcher_icons:
+            android: "ic_launcher"
+            ios: false
+            image_path: "assets/icon/app_icon.png"
+            adaptive_icon_background: "#F87217"
+            adaptive_icon_foreground: "assets/icon/app_icon.png"
+          EOF
 
           # 5. Write App Code
           cat << 'EOF' > lib/main.dart
@@ -60,7 +59,7 @@ EOF
 
           const String APP_TITLE = "ATYATI NE BC REPORTING";
           const String APP_VERSION = "1.4";
-          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
