@@ -26,9 +26,9 @@ jobs:
 
       - name: Create App & Build APK
         run: |
-          # 1. Create clean Flutter project shell
-          flutter create atyati_app --org=com.atyati.bcportal
-          cd atyati_app
+          # 1. Create clean Flutter project shell with updated app name
+          flutter create AtyatiNE_BC --org=com.atyati.bcportal
+          cd AtyatiNE_BC
 
           # 2. Add Android Internet Permission
           sed -i '/<manifest/a \    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
@@ -46,7 +46,7 @@ jobs:
 
           const String APP_TITLE = "ATYATI NE BC REPORTING";
           const String APP_VERSION = "1.4";
-          const String GOOGLE_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyJDxcAwYMlaOaMYbtn8_7r1-ep7Yqp8MvZoTgfWlXk09cRb6nq19648qQFZ16FNcYh/exec";
+          const String GOOGLE_WEB_APP_URL = "[suspicious link removed]";
 
           Future<http.Response> callAppsScriptApi(Map<String, String> queryParams) async {
             final uri = Uri.parse(GOOGLE_WEB_APP_URL).replace(queryParameters: queryParams);
@@ -700,51 +700,33 @@ jobs:
                       ),
                       const SizedBox(height: 16),
 
-                      // 1. Campaign Banners & Notices
+                      // 1. Campaign Banners / Promotions (Only Images Displayed)
                       if (promosList.isNotEmpty) ...[
-                        const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-                        const SizedBox(height: 8),
                         ...promosList.map((p) {
                           if (p is! Map) return const SizedBox.shrink();
-                          final title = (p['title'] ?? 'Notice Board').toString();
-                          final message = (p['message'] ?? '').toString();
                           final imageUrl = (p['imageUrl'] ?? '').toString();
-                          return Card(
+                          if (imageUrl.isEmpty) return const SizedBox.shrink();
+                          return Container(
                             margin: const EdgeInsets.only(bottom: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.campaign, color: Color(0xFFD97706)),
-                                      const SizedBox(width: 8),
-                                      Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF92400E)))),
-                                    ],
-                                  ),
-                                  if (imageUrl.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Image.network(
-                                        imageUrl,
-                                        height: 160,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                                      ),
-                                    ),
-                                  ],
-                                  const SizedBox(height: 8),
-                                  Text(message, style: const TextStyle(fontSize: 13, color: Color(0xFF374151))),
-                                ],
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2)),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.network(
+                                imageUrl,
+                                height: 180,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                               ),
                             ),
                           );
                         }),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 4),
                       ],
 
                       // 2. Bank Directives Card
@@ -1171,11 +1153,11 @@ jobs:
           }
           EOF
 
-          # 5. Compile Release APK (Using Flutter's standard default launcher icon)
+          # 5. Compile Release APK
           flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ATYATI_NE_BC_REPORTING_v1.4
-          path: atyati_app/build/app/outputs/flutter-apk/app-release.apk
+          path: AtyatiNE_BC/build/app/outputs/flutter-apk/app-release.ap
