@@ -24,7 +24,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Create App & Build APK
+      - name: Create App, Configure Launcher Icon & Build APK
         run: |
           # 1. Create clean Flutter project shell
           flutter create atyati_app --org=com.atyati.bcportal
@@ -35,8 +35,22 @@ jobs:
 
           # 3. Add required libraries
           flutter pub add http shared_preferences url_launcher
+          flutter pub add flutter_launcher_icons --dev
 
-          # 4. Write App Code with Promotions on Top & Updated AGB Bank List
+          # 4. Configure Launcher Icon (#F87217 Background)
+          mkdir -p assets/icon
+          # Ensure your app_icon.png image is placed into assets/icon/app_icon.png
+          cat << 'EOF' >> pubspec.yaml
+
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#F87217"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
+EOF
+
+          # 5. Write App Code
           cat << 'EOF' > lib/main.dart
           import 'dart:convert';
           import 'package:flutter/material.dart';
@@ -649,6 +663,18 @@ jobs:
               final rawPromos = currentAuthData['promotions'];
               if (rawPromos is List) promosList = rawPromos;
 
+              Map<String, dynamic>? misData;
+              Map<String, dynamic>? agentTotals;
+              final rawTargetReport = currentAuthData['targetReport'];
+              if (rawTargetReport is Map) {
+                if (rawTargetReport['mis'] is Map) {
+                  misData = Map<String, dynamic>.from(rawTargetReport['mis'] as Map);
+                }
+                if (rawTargetReport['totals'] is Map) {
+                  agentTotals = Map<String, dynamic>.from(rawTargetReport['totals'] as Map);
+                }
+              }
+
               return RefreshIndicator(
                 onRefresh: refreshAllData,
                 child: SingleChildScrollView(
@@ -687,6 +713,7 @@ jobs:
                         ),
                       ),
                       const SizedBox(height: 16),
+
                       // 1. Campaign Banners & Notices
                       if (promosList.isNotEmpty) ...[
                         const Text("Campaign Banners & Notices", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
@@ -733,6 +760,7 @@ jobs:
                         }),
                         const SizedBox(height: 16),
                       ],
+
                       // 2. Bank Directives Card
                       if (bankMessage != null && bankMessage.isNotEmpty) ...[
                         Card(
@@ -756,9 +784,170 @@ jobs:
                             ),
                           ),
                         ),
+                        const SizedBox(height: 16),
                       ],
+
+                      // 3. Official Bank MIS Report Card
+                      _buildMisCard(misData),
+                      const SizedBox(height: 16),
+
+                      // 4. Agent Self-Report Summary Card
+                      _buildAgentSummaryCard(agentTotals, hasFirstLogin),
+                      const SizedBox(height: 16),
                     ],
                   ),
+                ),
+              );
+            }
+
+            Widget _buildMisCard(Map<String, dynamic>? mis) {
+              final status = (mis?['status'] ?? 'INACTIVE').toString().toUpperCase();
+              final isGreen = status == 'ACTIVE';
+              final acOpen = mis?['acOpen'] ?? 0;
+              final funded = mis?['fundedAc'] ?? 0;
+              final nonFunded = mis?['nonFundedAc'] ?? 0;
+              final txnCount = mis?['txnCount'] ?? 0;
+              final txnAmount = mis?['txnAmount'] ?? 0;
+              final apy = mis?['apy'] ?? 0;
+              final pmjjby = mis?['pmjjby'] ?? 0;
+              final pmsby = mis?['pmsby'] ?? 0;
+              final loginDays = mis?['loginDays'] ?? 0;
+              final lastUpdated = (mis?['lastUpdated'] ?? 'N/A').toString();
+
+              return Card(
+                elevation: 2,
+                color: const Color(0xFFFFFFFF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.account_balance, color: Color(0xFF1E3A8A), size: 20),
+                              SizedBox(width: 8),
+                              Text("Official Bank MIS Report", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: isGreen ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              status,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isGreen ? const Color(0xFF15803D) : const Color(0xFFB91C1C)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      Wrap(
+                        runSpacing: 12,
+                        spacing: 16,
+                        children: [
+                          _buildMisItem("Accounts Opened", "$acOpen (Funded: $funded, NF: $nonFunded)"),
+                          _buildMisItem("Txn Count / Vol", "$txnCount / ₹$txnAmount"),
+                          _buildMisItem("APY Enrollments", "$apy"),
+                          _buildMisItem("PMJJBY / PMSBY", "$pmjjby / $pmsby"),
+                          _buildMisItem("Active Login Days", "$loginDays days"),
+                          _buildMisItem("Last Updated", lastUpdated),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget _buildAgentSummaryCard(Map<String, dynamic>? totals, bool hasFirstLogin) {
+              final bodStatus = (totals?['todayStatus'] ?? (hasFirstLogin ? 'Recorded' : 'Pending')).toString();
+              final eodDays = totals?['daysActive'] ?? 0;
+              final acOpen = totals?['acOpen'] ?? 0;
+              final txnDone = totals?['txnDone'] ?? 0;
+              final apy = totals?['apy'] ?? 0;
+              final pmjjby = totals?['pmjjby'] ?? 0;
+              final pmsby = totals?['pmsby'] ?? 0;
+              final creditCard = totals?['creditCard'] ?? 0;
+              final aiSkill = totals?['aiSkill'] ?? 0;
+              final hospicash = totals?['hospicash'] ?? 0;
+
+              return Card(
+                elevation: 2,
+                color: const Color(0xFFFFFFFF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.assessment, color: Color(0xFF2563EB), size: 20),
+                              SizedBox(width: 8),
+                              Text("Agent Self-Report Summary", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDBEAFE),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              "MTD Totals",
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      Wrap(
+                        runSpacing: 12,
+                        spacing: 16,
+                        children: [
+                          _buildMisItem("BOD Report Today", bodStatus),
+                          _buildMisItem("EOD Report Days", "$eodDays days"),
+                          _buildMisItem("Accounts Opened", "$acOpen"),
+                          _buildMisItem("Transactions Done", "$txnDone"),
+                          _buildMisItem("APY Enrollments", "$apy"),
+                          _buildMisItem("PMJJBY Policies", "$pmjjby"),
+                          _buildMisItem("PMSBY Policies", "$pmsby"),
+                          _buildMisItem("Credit Cards", "$creditCard"),
+                          _buildMisItem("AI Skill Cert", "$aiSkill"),
+                          _buildMisItem("Hospicash", "$hospicash"),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            Widget _buildMisItem(String label, String value) {
+              return SizedBox(
+                width: 145,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+                  ],
                 ),
               );
             }
@@ -971,23 +1160,16 @@ jobs:
                 if (controller == null) continue;
                 widgets.add(
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12.0),
+                    padding: const EdgeInsets.only(bottom: 14.0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            if (rateStr.isNotEmpty)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(color: const Color(0xFFEBF8FF), borderRadius: BorderRadius.circular(4)),
-                                child: Text("Comm: $rateStr", style: const TextStyle(fontSize: 10, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
+                        Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1E293B))),
+                        if (rateStr.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text("Commission: $rateStr", style: const TextStyle(fontSize: 11, color: Color(0xFF2B6CB0), fontWeight: FontWeight.bold)),
+                        ],
+                        const SizedBox(height: 6),
                         TextField(
                           controller: controller,
                           keyboardType: TextInputType.number,
@@ -1003,7 +1185,10 @@ jobs:
           }
           EOF
 
-          # 5. Compile Release APK
+          # 6. Generate Android Launcher Icons
+          dart run flutter_launcher_icons
+
+          # 7. Compile Release APK
           flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK Artifact
