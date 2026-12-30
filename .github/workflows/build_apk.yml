@@ -35,19 +35,11 @@ jobs:
 
           # 3. Add required libraries
           flutter pub add http shared_preferences url_launcher
-          flutter pub add flutter_launcher_icons:^0.14.3 --dev
+          flutter pub add flutter_launcher_icons --dev
 
-          # 4. Configure Launcher Icon (#F87217 Background)
+          # 4. Configure Dedicated Launcher Icon Config File (#F87217 Background)
           mkdir -p assets/icon
-          cat << 'EOF' | sed 's/^ *//' >> pubspec.yaml
-
-          flutter_launcher_icons:
-            android: "ic_launcher"
-            ios: false
-            image_path: "assets/icon/app_icon.png"
-            adaptive_icon_background: "#F87217"
-            adaptive_icon_foreground: "assets/icon/app_icon.png"
-          EOF
+          printf 'flutter_launcher_icons:\n  android: "ic_launcher"\n  ios: false\n  image_path: "assets/icon/app_icon.png"\n  adaptive_icon_background: "#F87217"\n  adaptive_icon_foreground: "assets/icon/app_icon.png"\n' > flutter_launcher_icons.yaml
 
           # 5. Write App Code
           cat << 'EOF' > lib/main.dart
@@ -1185,7 +1177,7 @@ jobs:
           EOF
 
           # 6. Generate Android Launcher Icons
-          dart run flutter_launcher_icons:main
+          dart run flutter_launcher_icons
 
           # 7. Compile Release APK
           flutter build apk --release --no-tree-shake-icons
